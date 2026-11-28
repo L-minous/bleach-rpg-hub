@@ -1,0 +1,12 @@
+{
+    "display_name": "Bleach RPG Hub",
+    "loading_order": 100,
+    "requires": [],
+    "optional": [],
+    "js": "index.js",
+    "css": "style.css",
+    "author": "Bleach RPG Hub",
+    "version": "1.0.0",
+    "homePage": "https://github.com/YOUR_USERNAME/bleach-rpg-hub",
+    "auto_update": false
+}

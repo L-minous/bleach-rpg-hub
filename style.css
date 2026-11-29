@@ -1,4 +1,4 @@
-/* Bleach RPG Hub v2.0.0 — Android Chrome Mobile-First Dark Theme */
+/* Bleach RPG Hub v2.1.0 — Android Chrome Mobile-First Dark Theme */
 :root {
     --brh-bg: #090d16;
     --brh-surface: #111827;
@@ -12,7 +12,7 @@
 
 .brh-hidden { display: none !important; }
 
-/* Entry Points: Floating FAB, #leftSendForm Icon, #extensions_settings2 Drawer */
+/* Entry Points: Floating FAB, #leftSendForm Button, #extensions_settings2 Drawer */
 #brh-fab {
     position: fixed;
     right: 14px;
@@ -34,23 +34,11 @@
 }
 #brh-fab:active { transform: scale(0.93); }
 
-.brh-left-send-btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    min-width: 36px;
-    min-height: 36px;
-    padding: 4px;
-    border-radius: 8px;
-    color: var(--brh-accent);
-    cursor: pointer;
-    opacity: 0.88;
-    touch-action: manipulation;
-}
+.brh-left-send-btn { display: inline-flex; align-items: center; justify-content: center; min-width: 36px; min-height: 36px; padding: 4px; border-radius: 8px; color: var(--brh-accent); cursor: pointer; opacity: 0.88; touch-action: manipulation; }
 .brh-left-send-btn:active { opacity: 1; transform: scale(0.92); }
 .brh-drawer-btn { width: 100%; min-height: 44px; font-weight: 700; }
 
-/* In-Chat Dialogue Formatter (28px inline avatar + speaker colour) */
+/* In-Chat Dialogue Formatter (28px inline avatar + speaker) */
 .brh-inline-avatar {
     display: inline-block !important;
     width: 28px !important;
@@ -65,6 +53,40 @@
     box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
 }
 .brh-inline-speaker { font-weight: 700; }
+
+/* Scene Footer under AI Messages (compact & wrapping for phones) */
+.brh-scene-footer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin-top: 8px;
+    padding-top: 6px;
+    border-top: 1px solid rgba(148, 163, 184, 0.16);
+    font-size: 11.5px;
+    line-height: 1.25;
+    color: rgba(148, 163, 184, 0.85);
+}
+.brh-sf-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 7px 2px 3px;
+    border-radius: 999px;
+    background: rgba(15, 23, 42, 0.55);
+    border: 1px solid rgba(148, 163, 184, 0.18);
+    max-width: 100%;
+}
+.brh-sf-av {
+    width: 18px !important;
+    height: 18px !important;
+    border-radius: 50% !important;
+    object-fit: cover !important;
+    border: 1.5px solid var(--brh-accent);
+    flex-shrink: 0;
+}
+.brh-sf-name { font-weight: 700; }
+.brh-sf-rel { opacity: 0.85; }
 
 /* Full-Screen Overlay Shell */
 #brh-overlay {
@@ -85,16 +107,7 @@
 }
 #brh-overlay *, #brh-overlay *::before, #brh-overlay *::after { box-sizing: border-box; }
 
-.brh-header {
-    flex: 0 0 auto;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-    padding: calc(10px + env(safe-area-inset-top, 0px)) 14px 10px;
-    background: var(--brh-surface);
-    border-bottom: 1px solid var(--brh-border);
-}
+.brh-header { flex: 0 0 auto; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: calc(10px + env(safe-area-inset-top, 0px)) 14px 10px; background: var(--brh-surface); border-bottom: 1px solid var(--brh-border); }
 .brh-header-title-wrap { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .brh-badge-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--brh-accent); box-shadow: 0 0 10px var(--brh-accent); flex-shrink: 0; }
 .brh-title { margin: 0; font-size: 17px; font-weight: 700; line-height: 1.2; }
@@ -109,7 +122,7 @@
 .brh-tab-icon { font-size: 18px; line-height: 1; }
 .brh-tab-btn.brh-tab-active { color: var(--brh-accent); border-top-color: var(--brh-accent); background: rgba(56, 189, 248, 0.08); }
 
-/* Shared Controls (44px+ tap targets, 16px inputs prevent Android auto-zoom) */
+/* Shared Layout & Controls (44px+ tap targets, 16px inputs) */
 .brh-section { margin-bottom: 18px; }
 .brh-section-title { margin: 0 0 6px; font-size: 17px; font-weight: 700; }
 .brh-subsection-title { margin: 16px 0 8px; font-size: 15px; font-weight: 700; }
@@ -119,6 +132,7 @@
 .brh-btn-row { margin-top: 10px; }
 .brh-nav-row { margin-bottom: 12px; }
 .brh-nav-split { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+
 .brh-card-group, .brh-stat-card, .brh-detail-card, .brh-rel-card, .brh-prog-header, .brh-slider-block, .brh-custom-race-box, .brh-avatar-editor, .brh-iw-launch-card {
     background: var(--brh-surface);
     border: 1px solid var(--brh-border);
@@ -138,14 +152,15 @@
 
 .brh-field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; font-size: 14px; font-weight: 600; }
 .brh-input, .brh-select, .brh-textarea { width: 100%; min-height: 46px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--brh-border); background: var(--brh-bg); color: var(--brh-text); font-size: 16px; font-family: inherit; }
-.brh-textarea { min-height: 92px; resize: vertical; line-height: 1.45; }
+.brh-textarea { min-height: 90px; resize: vertical; line-height: 1.45; }
 .brh-mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 15px; color: var(--brh-muted); }
 
-/* System Tab */
+/* System Tab & Story Log */
 .brh-toggle-card { display: flex; align-items: center; justify-content: space-between; gap: 12px; background: var(--brh-surface); border: 1px solid var(--brh-border); border-radius: var(--brh-radius); padding: 14px; cursor: pointer; }
 .brh-toggle-text { display: flex; flex-direction: column; gap: 3px; }
 .brh-toggle-text span { font-size: 13px; color: var(--brh-muted); }
 .brh-switch { width: 24px; height: 24px; accent-color: var(--brh-accent); flex-shrink: 0; }
+.brh-story-list { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; font-size: 13.5px; color: #cbd5e1; }
 .brh-stat-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
 .brh-stat-label { font-size: 16px; font-weight: 700; }
 .brh-stepper { display: flex; align-items: center; gap: 6px; }
@@ -173,12 +188,16 @@
 .brh-detail-title { margin: 0 0 8px; font-size: 20px; }
 .brh-detail-desc { margin: 0 0 16px; color: #cbd5e1; }
 
-/* Cast, Folders, RGB Colour Wheel & Detailed Abilities */
+/* Cast, Folders, Ability Type Badges & Locked Stages */
 .brh-lorebook-row, .brh-folder-manage-row { display: flex; gap: 8px; align-items: center; }
 .brh-lorebook-row .brh-select, .brh-lorebook-row .brh-input, .brh-folder-manage-row .brh-input { flex: 1 1 auto; }
 .brh-folder-strip { display: flex; flex-wrap: wrap; gap: 8px; }
-.brh-folder-chip { min-height: 44px; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--brh-border); background: var(--brh-surface); color: var(--brh-muted); font-size: 13px; font-weight: 700; cursor: pointer; }
+.brh-folder-chip { min-height: 44px; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--brh-border); background: var(--brh-surface); color: var(--brh-muted); font-size: 13px; font-weight: 700; cursor: pointer; touch-action: manipulation; }
 .brh-folder-chip.brh-chip-active { border-color: var(--brh-accent); background: rgba(56, 189, 248, 0.16); color: var(--brh-text); }
+.brh-stage-locked-chip { opacity: 0.62; border-style: dashed; }
+.brh-locked-panel { opacity: 0.86; border-style: dashed; border-color: #475569; }
+.brh-badge-locked { background: rgba(100, 116, 139, 0.25) !important; border-color: #64748b !important; color: #cbd5e1 !important; }
+
 .brh-scan-progress { margin-top: 12px; padding: 12px; border-radius: 12px; background: var(--brh-surface); border: 1px solid var(--brh-border); }
 .brh-scan-progress-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; font-size: 14px; }
 .brh-cast-row { display: flex; align-items: center; gap: 8px; background: var(--brh-surface); border: 1px solid var(--brh-border); border-radius: var(--brh-radius); padding: 8px; }
@@ -195,17 +214,24 @@
 .brh-profile-badges, .brh-ability-badges { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; }
 .brh-mini-badge { padding: 3px 9px; border-radius: 999px; background: var(--brh-surface-2); border: 1px solid var(--brh-border); font-size: 12px; font-weight: 700; }
 .brh-mini-badge-gold { border-color: rgba(245, 158, 11, 0.55); color: #fcd34d; }
+
+/* Ability Type Colour Badges */
+.brh-abtype-attack { background: rgba(239, 68, 68, 0.18); border-color: rgba(239, 68, 68, 0.65); color: #fca5a5; }
+.brh-abtype-passive { background: rgba(34, 197, 94, 0.16); border-color: rgba(34, 197, 94, 0.65); color: #86efac; }
+.brh-abtype-special { background: rgba(56, 189, 248, 0.16); border-color: rgba(56, 189, 248, 0.65); color: #7dd3fc; }
+.brh-abtype-buff { background: rgba(245, 158, 11, 0.18); border-color: rgba(245, 158, 11, 0.65); color: #fcd34d; }
+.brh-abtype-debuff { background: rgba(168, 85, 247, 0.2); border-color: rgba(168, 85, 247, 0.65); color: #d8b4fe; }
+
 .brh-profile-desc, .brh-rel-notes, .brh-ability-detail { margin: 4px 0 0; font-size: 14px; color: #cbd5e1; }
 .brh-rel-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; font-size: 14px; }
 .brh-ability-card, .brh-ab-edit-card { background: var(--brh-bg); border: 1px solid var(--brh-border); border-radius: 12px; padding: 12px; }
 .brh-ability-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 6px; }
 .brh-ability-empty, .brh-empty-box { background: var(--brh-surface); border: 1px dashed var(--brh-border); border-radius: var(--brh-radius); padding: 16px; text-align: center; color: var(--brh-muted); font-size: 14px; }
-
 .brh-avatar-editor { display: flex; align-items: center; gap: 14px; }
 .brh-avatar-actions { display: flex; flex-direction: column; gap: 8px; flex: 1 1 auto; }
 .brh-file-label { cursor: pointer; }
 
-/* RGB Canvas Wheel */
+/* RGB Canvas Colour Wheel */
 .brh-wheel-box { background: var(--brh-surface); border: 1px solid var(--brh-border); border-radius: var(--brh-radius); padding: 12px; }
 .brh-wheel-top { display: flex; align-items: center; gap: 14px; margin-bottom: 12px; }
 .brh-color-wheel { width: 164px; height: 164px; border-radius: 50%; flex-shrink: 0; touch-action: none; cursor: crosshair; }
@@ -233,7 +259,7 @@
 .brh-slider-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
 .brh-slider { width: 100%; height: 34px; accent-color: var(--brh-accent); }
 
-/* Spirit Launch Card & Inner World 1-on-1 Chat (8 Animated Themes) */
+/* Inner World 1-on-1 Chat (8 Animated Themes) */
 .brh-iw-launch-top { display: flex; align-items: center; gap: 14px; margin-bottom: 12px; }
 .brh-iw-screen { position: relative; flex: 1 1 auto; display: flex; flex-direction: column; height: 100%; overflow: hidden; }
 .brh-iw-svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 0; animation: brhFloat 14s ease-in-out infinite alternate; }

@@ -1,6 +1,6 @@
 /**
- * Bleach RPG Hub v2.0.0 — Mobile-First SillyTavern Extension (Android Chrome)
- * Persists all data in extension_settings["bleach_rpg_hub"] with safe v1->v2 migration.
+ * Bleach RPG Hub v2.1.0 — Mobile-First SillyTavern Extension (Android Chrome)
+ * Persists settings in extension_settings["bleach_rpg_hub"] & scene metadata in chat[i].extra.bleach_scene.
  */
 
 const MODULE_NAME = 'bleach_rpg_hub';
@@ -9,6 +9,8 @@ const MAX_AVATAR_PX = 128;
 const AVATAR_JPEG_QUALITY = 0.78;
 const SOFT_SETTINGS_WARN_BYTES = 650 * 1024;
 const RECENT_CHAT_SCAN = 6;
+const STORY_LOG_LIMIT = 30;
+const INTENSITY_DELTA_CAP = 15;
 
 // ============================================================================
 // 1. STATIC DATA & DEFAULTS
@@ -27,39 +29,42 @@ const STAT_DEFS = [
 
 const BUILTIN_RACES = {
     soul_reaper: { id: 'soul_reaper', name: 'Soul Reaper (Shinigami)', stages: ['Student', 'Unseated', 'Seated Officer', 'Lieutenant', 'Captain'] },
-    hollow: { id: 'hollow', name: 'Hollow', stages: ['Gillian / Fishbone', 'Adjuchas', 'Vasto Lorde', 'Arrancar'] },
-    human: { id: 'human', name: 'Human', stages: ['Spiritually Unaware', 'Spiritually Aware', 'Spirit Medium', 'Awakened Soul'] },
-    quincy: { id: 'quincy', name: 'Quincy', stages: ['Initiate', 'Marksman', 'Soldat', 'Sternritter', 'Schutzstaffel'] },
-    fullbringer: { id: 'fullbringer', name: 'Fullbringer', stages: ['Latent', 'Incomplete Fullbring', 'Completed Fullbring', 'Mastered Fullbring'] },
-    visored: { id: 'visored', name: 'Visored', stages: ['Dormant Hollow', 'Inner Struggle', 'Masked', 'Hollow Mastery', 'Resurrección Hybrid'] },
+    hollow: { id: 'hollow', name: 'Hollow', stages: ['Gillian', 'Adjuchas', 'Vasto Lorde', 'Arrancar', 'Resurrección'] },
+    human: { id: 'human', name: 'Human', stages: ['Base', 'Awakened'] },
+    quincy: { id: 'quincy', name: 'Quincy', stages: ['Base', 'Schrift', 'Vollständig', 'Sternritter Letter'] },
+    fullbringer: { id: 'fullbringer', name: 'Fullbringer', stages: ['Fullbring', 'Complete Fullbring'] },
+    visored: { id: 'visored', name: 'Visored', stages: ['Base', 'Hollow Mask', 'Full Hollowfication'] },
     custom: { id: 'custom', name: 'Custom Race', stages: ['Stage 1', 'Stage 2', 'Stage 3'] },
 };
 
 const CAST_RACES = ['Soul Reaper', 'Hollow', 'Arrancar', 'Quincy', 'Human', 'Fullbringer', 'Visored', 'Other'];
-const CAST_RANKS = [
-    'Captain-Commander', 'Captain', 'Lieutenant', 'Seated Officer', 'Unseated', 'Zero Division',
-    'Espada #', 'Privaron Espada', 'Fracción', 'Arrancar', 'Vasto Lorde', 'Adjuchas',
-    'Quincy Sternritter', 'Schutzstaffel', 'Soldat', 'Fullbringer', 'Visored', 'Civilian', 'Custom',
-];
-const ABILITY_TYPES = ['Shikai', 'Bankai', 'Kido', 'Cero', 'Resurrección', 'Schrift', 'Vollständig', 'Fullbring', 'Hollow Mask', 'Zanjutsu', 'Hakuda', 'Hohō', 'Passive', 'Technique'];
+const CAST_RANKS = ['Captain-Commander', 'Captain', 'Lieutenant', 'Seated Officer', 'Unseated', 'Zero Division', 'Espada #', 'Privaron Espada', 'Fracción', 'Arrancar', 'Vasto Lorde', 'Adjuchas', 'Quincy Sternritter', 'Schutzstaffel', 'Soldat', 'Fullbringer', 'Visored', 'Civilian', 'Custom'];
+const ABILITY_TYPES = ['Attack', 'Passive', 'Special', 'Buff', 'Debuff'];
 const POWER_LEVELS = ['Low', 'Moderate', 'High', 'Lieutenant-Class', 'Captain-Class', 'Transcendent'];
+const CAST_STAGE_PRESETS = ['Base', 'Sealed', 'Shikai', 'False Bankai', 'Bankai', 'True Bankai', 'Resurrección', 'Segunda Etapa', 'Schrift', 'Vollständig', 'Fullbring', 'Hollow Mask'];
 const RELATIONSHIPS = ['Stranger', 'Friend', 'Close Friend', 'Ally', 'Admiration', 'Lover', 'Rival', 'Jealousy', 'Hatred', 'Enemy', 'Nemesis', 'Mentor', 'Student', 'Family', 'Custom'];
-const ZANPAKUTO_STAGES = ['Sealed', 'Zanpakutō Spirit Contact', 'Shikai', 'False Bankai', 'True Bankai'];
+const ZANPAKUTO_TRACK_STAGES = ['Sealed', 'Zanpakutō Spirit Contact', 'Shikai', 'False Bankai', 'True Bankai'];
+const ZANPAKUTO_ABILITY_STAGES = [
+    { key: 'Sealed', unlockAt: 0 },
+    { key: 'Shikai', unlockAt: 2 },
+    { key: 'False Bankai', unlockAt: 3 },
+    { key: 'True Bankai', unlockAt: 4 },
+];
 const COLOR_PRESETS = ['#38bdf8', '#f97316', '#ef4444', '#a855f7', '#22c55e', '#eab308', '#ec4899', '#e2e8f0'];
 
 const OTHER_RACE_POWERS = {
-    hollow: { title: 'Hollow / Arrancar Powers', l1: 'Resurrección Name & Command', l2: 'Cero Types (Cero, Gran Rey, Oscuras)', stages: ['Hollow Instinct', 'Cero Awakening', 'Mask Fracture', 'Resurrección', 'Segunda Etapa'] },
-    quincy: { title: 'Quincy Schrift & Vollständig', l1: 'Schrift Letter & Name', l2: 'Vollständig & Spirit Weapon', stages: ['Reishi Gathering', 'Spirit Bow', 'Blut Vene / Arterie', 'Schrift Awakening', 'Vollständig'] },
-    fullbringer: { title: 'Fullbring Mastery', l1: 'Fullbring Name & Focus Object', l2: 'Bringer Light & Secondary Traits', stages: ['Object Affinity', 'Bringer Light', 'Incomplete Fullbring', 'Completed Fullbring', 'Mastered Fullbring'] },
-    visored: { title: 'Visored Hollowification', l1: 'Hollow Mask Pattern & Zanpakutō', l2: 'Mask Duration & Cero Traits', stages: ['Inner Hollow Stirring', 'Subjugation Trial', 'Brief Mask', 'Sustained Mask & Cero', 'Resurrección Hybrid'] },
-    human: { title: 'Awakened Human Spirit', l1: 'Awakened Power / Artifact', l2: 'Spiritual Limits & Traits', stages: ['Spirit Sense', 'Reishi Sight', 'Spiritual Barrier', 'Awakened Technique'] },
-    custom: { title: 'Custom Race Powers', l1: 'Signature Power / Form', l2: 'Secondary Technique / Release', stages: ['Dormant', 'Awakened', 'Refined', 'Mastered', 'Transcendent'] },
+    hollow: { title: 'Hollow / Arrancar Powers', l1: 'Resurrección Name & Command', l2: 'Cero Types (Cero, Gran Rey, Oscuras)', stages: ['Gillian', 'Adjuchas', 'Vasto Lorde', 'Arrancar', 'Resurrección'] },
+    quincy: { title: 'Quincy Powers', l1: 'Schrift Letter & Name', l2: 'Vollständig & Spirit Weapon', stages: ['Base', 'Schrift', 'Vollständig', 'Sternritter Letter'] },
+    fullbringer: { title: 'Fullbringer Powers', l1: 'Fullbring Name & Focus Object', l2: 'Bringer Light & Traits', stages: ['Fullbring', 'Complete Fullbring'] },
+    visored: { title: 'Visored Powers', l1: 'Hollow Mask Pattern & Zanpakutō', l2: 'Mask Duration & Cero Traits', stages: ['Base', 'Hollow Mask', 'Full Hollowfication'] },
+    human: { title: 'Human Spirit Powers', l1: 'Awakened Power / Artifact', l2: 'Spiritual Traits & Limits', stages: ['Base', 'Awakened'] },
+    custom: { title: 'Custom Race Powers', l1: 'Signature Form / Power', l2: 'Secondary Release / Trait', stages: ['Stage 1', 'Stage 2', 'Stage 3'] },
 };
 
 const INNER_WORLD_THEMES = [
     { id: 'skyscrapers', name: 'Endless Sideways Skyscrapers', subtitle: 'Gravity-defying steel towers drifting in pale mist' },
-    { id: 'tundra', name: 'Frozen Tundra', subtitle: 'Crystalline ice plains under an aurora sky' },
-    { id: 'desert', name: 'Burning Desert', subtitle: 'Scorching crimson dunes beneath a blazing sun' },
+    { id: 'tundra', name: 'Frozen Tundra', subtitle: 'Crystalline ice plains beneath an aurora veil' },
+    { id: 'desert', name: 'Burning Desert', subtitle: 'Scorching crimson dunes under a blazing sun' },
     { id: 'forest', name: 'Dark Forest', subtitle: 'Moonlit towering pines veiled in fog' },
     { id: 'ocean', name: 'Endless Ocean', subtitle: 'Mirror-dark waters reflecting fractured stars' },
     { id: 'storm', name: 'Stormy Sky', subtitle: 'Crackling violet thunderclouds and slanted rain' },
@@ -71,33 +76,33 @@ const REALMS = [
     {
         id: 'seireitei', name: 'Seireitei', subtitle: 'Walled City of the Gotei 13', accent: '#38bdf8', worldNode: { x: 180, y: 120 }, mapStyle: 'seireitei',
         locations: [
-            { id: 'div_1', name: '1st Division Barracks', x: 180, y: 82, desc: 'Headquarters of the Captain-Commander and elite command unit.' },
-            { id: 'div_2', name: '2nd Division Barracks', x: 222, y: 92, desc: 'Base of the Onmitsukidō (Stealth Force) for espionage and rapid strikes.' },
+            { id: 'div_1', name: '1st Division Barracks', x: 180, y: 82, desc: 'Headquarters of the Captain-Commander and command unit.' },
+            { id: 'div_2', name: '2nd Division Barracks', x: 222, y: 92, desc: 'Base of the Onmitsukidō (Stealth Force) for covert strikes.' },
             { id: 'div_3', name: '3rd Division Barracks', x: 256, y: 118, desc: 'Support and defense barracks marked by solemn vigilance.' },
             { id: 'div_4', name: '4th Division Barracks', x: 274, y: 158, desc: 'Medical and relief headquarters providing Kaido healing.' },
-            { id: 'div_5', name: '5th Division Barracks', x: 272, y: 202, desc: 'Balanced Kido and combat division along the southern avenues.' },
-            { id: 'div_6', name: '6th Division Barracks', x: 248, y: 240, desc: 'Noble-tradition division enforcing Soul Society law and protocol.' },
-            { id: 'div_7', name: '7th Division Barracks', x: 208, y: 266, desc: 'Stalwart front-line quarters honoring loyalty and defense.' },
+            { id: 'div_5', name: '5th Division Barracks', x: 272, y: 202, desc: 'Balanced Kido and combat division on the southern avenues.' },
+            { id: 'div_6', name: '6th Division Barracks', x: 248, y: 240, desc: 'Noble-tradition division enforcing Soul Society protocol.' },
+            { id: 'div_7', name: '7th Division Barracks', x: 208, y: 266, desc: 'Front-line quarters honoring loyalty and defensive strength.' },
             { id: 'div_8', name: '8th Division Barracks', x: 158, y: 268, desc: 'Quiet courtyards housing veteran, unorthodox swordsmen.' },
-            { id: 'div_9', name: '9th Division Barracks', x: 114, y: 246, desc: 'Security division guarding Seireitei and publishing the Communication.' },
-            { id: 'div_10', name: '10th Division Barracks', x: 90, y: 208, desc: 'High-tempo investigative and rapid-response patrol division.' },
-            { id: 'div_11', name: '11th Division Barracks', x: 86, y: 162, desc: 'Fierce combat division where Zanjutsu and raw battle strength rule.' },
-            { id: 'div_12', name: '12th Division (SRDI)', x: 102, y: 120, desc: 'Shinigami Research & Development Institute tracking spirit portals.' },
-            { id: 'div_13', name: '13th Division Barracks', x: 136, y: 92, desc: 'Division overseeing Karakura Town patrols and Mortal World balance.' },
-            { id: 'senzaikyu', name: 'Senzaikyu', x: 180, y: 138, desc: 'White Tower of Penitence built with Reiatsu-suppressing Sekkiseki stone.' },
-            { id: 'sokyoku_hill', name: 'Sokyoku Hill', x: 180, y: 184, desc: 'Cliffside plateau overlooking Seireitei, site of executions and duels.' },
-            { id: 'central_46', name: 'Central 46 Chambers', x: 180, y: 226, desc: 'Restricted underground judicial complex ruling Soul Society law.' },
+            { id: 'div_9', name: '9th Division Barracks', x: 114, y: 246, desc: 'Security division guarding Seireitei and its press.' },
+            { id: 'div_10', name: '10th Division Barracks', x: 90, y: 208, desc: 'Rapid-response investigative and patrol division.' },
+            { id: 'div_11', name: '11th Division Barracks', x: 86, y: 162, desc: 'Direct-combat division where Zanjutsu and battle prowess rule.' },
+            { id: 'div_12', name: '12th Division (SRDI)', x: 102, y: 120, desc: 'Research & Development Institute tracking spirit portals.' },
+            { id: 'div_13', name: '13th Division Barracks', x: 136, y: 92, desc: 'Division overseeing Karakura Town patrols and balance.' },
+            { id: 'senzaikyu', name: 'Senzaikyu', x: 180, y: 138, desc: 'White Tower of Penitence built with Reiatsu-suppressing Sekkiseki.' },
+            { id: 'sokyoku_hill', name: 'Sokyoku Hill', x: 180, y: 184, desc: 'Cliffside plateau overlooking Seireitei, site of duels.' },
+            { id: 'central_46', name: 'Central 46 Chambers', x: 180, y: 226, desc: 'Restricted underground judicial complex ruling Soul Society.' },
         ],
     },
     {
         id: 'rukongai', name: 'Rukongai (Soul Society)', subtitle: 'Outer Districts 1–80', accent: '#60a5fa', worldNode: { x: 278, y: 155 }, mapStyle: 'rukongai',
         locations: [
-            { id: 'ruk_1_20', name: 'Inner Districts (1–20)', x: 180, y: 112, desc: 'Peaceful inner towns like Junrinan (#1) with markets and order.' },
-            { id: 'ruk_21_40', name: 'Mid-North & East (21–40)', x: 256, y: 165, desc: 'Busy outer districts of merchants, artisans, and wandering souls.' },
+            { id: 'ruk_1_20', name: 'Inner Districts (1–20)', x: 180, y: 112, desc: 'Peaceful inner towns like Junrinan (#1) with bustling markets.' },
+            { id: 'ruk_21_40', name: 'Mid-North & East (21–40)', x: 256, y: 165, desc: 'Busy outer districts of merchants and wandering souls.' },
             { id: 'ruk_41_60', name: 'Mid-South & West (41–60)', x: 108, y: 195, desc: 'Impoverished districts with scarce food and strained order.' },
             { id: 'ruk_61_75', name: 'Outer Frontier (61–75)', x: 235, y: 245, desc: 'Harsh, largely unpoliced borderlands where only the strong endure.' },
             { id: 'ruk_76_80', name: 'Lawless Districts (76–80: Zaraki)', x: 120, y: 268, desc: 'Infamous fringes including Kusajishi (#79) and Zaraki (#80).' },
-            { id: 'seireitei_gates', name: 'Four Great Gates Approach', x: 180, y: 180, desc: 'Massive Sekkiseki walls and giant-guarded gates bordering Seireitei.' },
+            { id: 'seireitei_gates', name: 'Four Great Gates Approach', x: 180, y: 180, desc: 'Sekkiseki walls and giant-guarded gates bordering Seireitei.' },
         ],
     },
     {
@@ -105,7 +110,7 @@ const REALMS = [
         locations: [
             { id: 'las_noches', name: 'Las Noches', x: 180, y: 124, desc: 'Colossal white dome fortress housing the throne halls and Espada.' },
             { id: 'desert', name: 'White Sands Desert', x: 92, y: 175, desc: 'Endless quartz dunes and petrified trees under a crescent moon.' },
-            { id: 'forest_of_menos', name: 'Forest of Menos', x: 180, y: 252, desc: 'Subterranean cavern beneath the dunes stalked by Gillian and Adjuchas.' },
+            { id: 'forest_of_menos', name: 'Forest of Menos', x: 180, y: 252, desc: 'Subterranean cavern beneath the sand stalked by Gillian and Adjuchas.' },
             { id: 'tres_cifras', name: 'Tres Cifras Nest', x: 274, y: 172, desc: 'Desolate inner sector inhabited by Privaron Espada.' },
             { id: 'garganta_rift', name: 'Garganta Dimensional Rift', x: 258, y: 248, desc: 'Unstable tear in the void linking Hueco Mundo to other realms.' },
         ],
@@ -114,10 +119,10 @@ const REALMS = [
         id: 'royal_realm', name: "Soul King's Palace (Royal Realm)", subtitle: 'Realm of the Zero Division', accent: '#f59e0b', worldNode: { x: 180, y: 42 }, mapStyle: 'royal_realm',
         locations: [
             { id: 'royal_hall', name: 'Main Royal Palace', x: 180, y: 176, desc: 'Sacred center suspended in dense Reishi skies.' },
-            { id: 'tenchuren', name: "Tenchūren (Kirinji's Springs)", x: 180, y: 84, desc: 'Restorative blood and bone springs purging corruption and wounds.' },
+            { id: 'tenchuren', name: "Tenchūren (Kirinji's Springs)", x: 180, y: 84, desc: 'Restorative blood and bone springs purging corruption.' },
             { id: 'gaoden', name: "Gaōden (Hikifune's Palace)", x: 272, y: 148, desc: 'Banquet estate where spiritual cuisine elevates Reiatsu.' },
             { id: 'hooden', name: "Hōōden (Ōetsu's Forge)", x: 238, y: 256, desc: 'Cliffside forge of the Zanpakutō creator filled with Asauchi.' },
-            { id: 'riden', name: "Riden (Senjumaru's Loom)", x: 122, y: 256, desc: 'Serene pavilion where Oken-grade spiritual garments are woven.' },
+            { id: 'riden', name: "Riden (Senjumaru's Loom)", x: 122, y: 256, desc: 'Pavilion where Oken-grade spiritual garments are woven.' },
             { id: 'ichibe_sanctum', name: "Ichibē's Sanctum", x: 88, y: 148, desc: 'Ancient ink-washed shrine of the Monk Who Calls the Real Name.' },
         ],
     },
@@ -125,10 +130,10 @@ const REALMS = [
         id: 'hell', name: 'Hell (Jigoku)', subtitle: 'Abyss of the Condemned', accent: '#ef4444', worldNode: { x: 268, y: 248 }, mapStyle: 'hell',
         locations: [
             { id: 'hell_gate', name: 'Gates of Hell', x: 180, y: 84, desc: 'Monumental skeletal doors claiming irredeemable souls.' },
-            { id: 'hell_cubes', name: 'Layer I: Shifting Cubes', x: 112, y: 148, desc: 'Floating monoliths patrolled by towering Kushānada guardians.' },
+            { id: 'hell_cubes', name: 'Layer I: Shifting Cubes', x: 112, y: 148, desc: 'Floating monoliths patrolled by towering Kushānada.' },
             { id: 'hell_pond', name: 'Layer II: Crimson Pond', x: 248, y: 172, desc: 'Toxic blood-red expanse dotted with pale bone lotuses.' },
             { id: 'hell_ravine', name: 'Layer III: Acidic Ravine', x: 124, y: 226, desc: 'Jagged chasms filled with searing haze and spiritual erosion.' },
-            { id: 'punishment_realms', name: 'Deep Punishment Realms', x: 180, y: 278, desc: 'Deepest chained strata radiating ominous ancient Reiatsu.' },
+            { id: 'punishment_realms', name: 'Deep Punishment Realms', x: 180, y: 278, desc: 'Deepest chained strata radiating ancient Reiatsu.' },
         ],
     },
     {
@@ -136,17 +141,21 @@ const REALMS = [
         locations: [
             { id: 'urahara_shop', name: 'Urahara Shop', x: 108, y: 118, desc: 'Candy shop concealing a subterranean training arena and Senkaimon.' },
             { id: 'karakura_high', name: 'Karakura High School', x: 248, y: 114, desc: 'Local school frequented by spiritually aware youths.' },
-            { id: 'kurosaki_clinic', name: 'Kurosaki Clinic', x: 116, y: 204, desc: 'Quiet neighborhood clinic carrying faint spiritual pressure.' },
-            { id: 'karakura_riverbank', name: 'Karakura Riverbank', x: 196, y: 196, desc: 'Concrete embankments where Hollows often appear after dusk.' },
+            { id: 'kurosaki_clinic', name: 'Kurosaki Clinic', x: 116, y: 204, desc: 'Neighborhood clinic carrying faint lingering spiritual pressure.' },
+            { id: 'karakura_riverbank', name: 'Karakura Riverbank', x: 196, y: 196, desc: 'Concrete embankments where Hollows manifest after dusk.' },
             { id: 'warehouse_district', name: 'Abandoned Warehouses', x: 264, y: 256, desc: 'Secluded industrial lots for covert spiritual clashes.' },
-            { id: 'karakura_plaza', name: 'Karakura Central Plaza', x: 162, y: 266, desc: 'Bustling commercial hub crowded with unaware humans.' },
+            { id: 'karakura_plaza', name: 'Karakura Central Plaza', x: 162, y: 266, desc: 'Commercial hub crowded with spiritually unaware humans.' },
         ],
     },
 ];
 
 const DEFAULT_SETTINGS = {
-    schemaVersion: 2,
+    schemaVersion: 3,
     autoInjectCast: true,
+    showSceneFooter: true,
+    scanner: { enabled: true, mode: 'every', everyN: 2, msgCounter: 0 },
+    storyLog: { compressedSummary: '', entries: [] },
+    lastRelUndo: null,
     stats: { Reiatsu: 35, Strength: 30, Speed: 30, Kido: 20, Zanjutsu: 35, Hakuda: 25, 'Hohō': 30, Defense: 25 },
     worldRules: [
         '- Respect Reiatsu scaling: higher spiritual pressure gaps create tangible suppression.',
@@ -157,13 +166,20 @@ const DEFAULT_SETTINGS = {
     currentLocation: { realmId: 'seireitei', realmName: 'Seireitei', locationId: 'div_13', locationName: '13th Division Barracks' },
     castFolders: [],
     cast: [],
-    progression: { raceId: 'soul_reaper', stageIndex: 1, stagePercent: 25, customRaceName: 'Hybrid Soul', customStages: ['Awakening', 'Tempered', 'Ascendant', 'Transcendent'] },
+    progression: { raceId: 'soul_reaper', stageIndex: 1, stagePercent: 25, customRaceName: 'Hybrid Soul', customStages: ['Stage 1', 'Stage 2', 'Stage 3'] },
     spiritPower: {
         zanpakuto: {
-            spiritName: 'Unnamed Spirit', swordName: 'Asauchi', shikaiName: '', shikaiCommand: '', bankaiName: '',
+            spiritName: 'Unnamed Spirit', swordName: 'Asauchi',
             personality: 'Stoic, sharp-tongued, and fiercely protective when tested.',
             appearance: 'A tall silhouette wrapped in twilight cloth surrounded by faint Reiatsu embers.',
-            avatar: '', color: '#38bdf8', notes: '', stageIndex: 0, stagePercent: 15, abilities: [],
+            avatar: '', color: '#38bdf8', notes: '', stageIndex: 0, stagePercent: 15,
+            stageMeta: {
+                Sealed: { stageName: 'Asauchi', releaseCommand: '', appearance: 'Standard sealed katana.', notes: '' },
+                Shikai: { stageName: '', releaseCommand: '', appearance: '', notes: '' },
+                'False Bankai': { stageName: '', releaseCommand: '', appearance: '', notes: '' },
+                'True Bankai': { stageName: '', releaseCommand: '', appearance: '', notes: '' },
+            },
+            abilities: [],
         },
         otherRaces: {},
         innerWorldHistory: [],
@@ -171,18 +187,19 @@ const DEFAULT_SETTINGS = {
 };
 
 // ============================================================================
-// 2. STATE, CONTEXT BRIDGE & SAFE MIGRATION
+// 2. RUNTIME STATE, HELPERS & SAFE MIGRATION (v1/v2 -> v3)
 // ============================================================================
 
 const uiState = {
     isOpen: false,
     activeTab: 'system',
     worldView: { level: 'overview', realmId: null, locationId: null },
-    castView: { mode: 'list', selectedId: null, deleteArmedId: null, searchQuery: '', activeFolderId: 'all', manageFoldersOpen: false },
-    spiritView: { inInnerWorld: false, theme: null, generating: false, clearArmed: false },
+    castView: { mode: 'list', selectedId: null, deleteArmedId: null, searchQuery: '', activeFolderId: 'all', manageFoldersOpen: false, abilityTypeFilter: 'All' },
+    spiritView: { inInnerWorld: false, theme: null, generating: false, clearArmed: false, activeStageKey: null, abilityTypeFilter: 'All' },
     worldInfoList: [],
     selectedLorebook: '',
     scanState: { running: false, cancelRequested: false, current: 0, total: 0, label: '' },
+    messageScanBusy: false,
 };
 
 let castStyleRevision = 1;
@@ -191,6 +208,7 @@ let chatObserver = null;
 let chatObserverTimer = null;
 let cachedWorldInfoModule = null;
 let promptApiWarned = false;
+let lastAutoScannedSig = '';
 
 const getSTContext = () => (typeof SillyTavern !== 'undefined' && typeof SillyTavern.getContext === 'function') ? SillyTavern.getContext() : {};
 const cloneDeep = obj => JSON.parse(JSON.stringify(obj));
@@ -210,17 +228,24 @@ function makeInitialsAvatarDataUri(name, hex) {
     return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
 }
 
-function normalizeAbility(raw) {
+function normalizeAbilityType(rawType) {
+    const t = String(rawType || '').trim().toLowerCase();
+    const match = ABILITY_TYPES.find(x => x.toLowerCase() === t);
+    return match || 'Special';
+}
+
+function normalizeAbility(raw, defaultStage = 'Base') {
     if (typeof raw === 'string') {
         const name = raw.trim().slice(0, 100);
-        return name ? { name, type: 'Technique', howItWorks: '', visual: '', powerLevel: 'Moderate' } : null;
+        return name ? { name, type: 'Special', stage: defaultStage, howItWorks: '', visual: '', powerLevel: 'Moderate' } : null;
     }
     if (!raw || typeof raw !== 'object') return null;
     const name = String(raw.name || '').trim().slice(0, 100);
     if (!name) return null;
     return {
         name,
-        type: String(raw.type || 'Technique').trim().slice(0, 50) || 'Technique',
+        type: normalizeAbilityType(raw.type),
+        stage: String(raw.stage || defaultStage).trim().slice(0, 50) || defaultStage,
         howItWorks: String(raw.howItWorks || raw.mechanics || '').trim().slice(0, 500),
         visual: String(raw.visual || raw.visualDescription || '').trim().slice(0, 400),
         powerLevel: String(raw.powerLevel || 'Moderate').trim().slice(0, 40) || 'Moderate',
@@ -240,36 +265,61 @@ function normalizeCastMember(m, idx = 0) {
         folderId: String(m.folderId || ''),
         avatar: String(m.avatar || ''),
         color: /^#[0-9a-fA-F]{6}$/.test(m.color || '') ? m.color : COLOR_PRESETS[idx % COLOR_PRESETS.length],
-        abilities: Array.isArray(m.abilities) ? m.abilities.map(normalizeAbility).filter(Boolean) : [],
+        abilities: Array.isArray(m.abilities) ? m.abilities.map(a => normalizeAbility(a, 'Base')).filter(Boolean) : [],
         relationship: {
             type: String(rel.type || 'Stranger'),
             customType: String(rel.customType || ''),
             intensity: Math.max(0, Math.min(100, Number(rel.intensity ?? 20) || 0)),
             notes: String(rel.notes || ''),
+            locked: Boolean(rel.locked),
         },
         sourceLorebook: String(m.sourceLorebook || ''),
     };
 }
 
+function getOtherRaceStages(s, raceId) {
+    if (raceId === 'custom') {
+        const list = (s.progression.customStages || []).map(x => x.trim()).filter(Boolean);
+        return list.length ? list : ['Stage 1'];
+    }
+    return (OTHER_RACE_POWERS[raceId] || OTHER_RACE_POWERS.custom).stages;
+}
+
 function getOtherRaceEntry(s, raceId) {
     if (!s.spiritPower.otherRaces || typeof s.spiritPower.otherRaces !== 'object') s.spiritPower.otherRaces = {};
+    const stages = getOtherRaceStages(s, raceId);
+    const firstStage = stages[0] || 'Stage 1';
     if (!s.spiritPower.otherRaces[raceId]) {
         s.spiritPower.otherRaces[raceId] = { special1: '', special2: '', stageIndex: 0, stagePercent: 10, notes: '', abilities: [] };
     }
     const e = s.spiritPower.otherRaces[raceId];
     if (!Array.isArray(e.abilities)) e.abilities = [];
-    e.abilities = e.abilities.map(normalizeAbility).filter(Boolean);
+    e.abilities = e.abilities.map(a => normalizeAbility(a, firstStage)).filter(Boolean);
+    e.stageIndex = Math.max(0, Math.min(stages.length - 1, Number(e.stageIndex || 0)));
+    e.stagePercent = Math.max(0, Math.min(100, Number(e.stagePercent || 0)));
     return e;
 }
 
 function migrateSettings(s) {
     if (typeof s.autoInjectCast !== 'boolean') s.autoInjectCast = true;
+    if (typeof s.showSceneFooter !== 'boolean') s.showSceneFooter = true;
+    if (!s.scanner || typeof s.scanner !== 'object') s.scanner = cloneDeep(DEFAULT_SETTINGS.scanner);
+    if (typeof s.scanner.enabled !== 'boolean') s.scanner.enabled = true;
+    if (!['every', 'everyN', 'manual'].includes(s.scanner.mode)) s.scanner.mode = 'every';
+    s.scanner.everyN = Math.max(1, Math.min(20, Number(s.scanner.everyN || 2)));
+    s.scanner.msgCounter = Number(s.scanner.msgCounter || 0);
+
+    if (!s.storyLog || typeof s.storyLog !== 'object') s.storyLog = { compressedSummary: '', entries: [] };
+    if (typeof s.storyLog.compressedSummary !== 'string') s.storyLog.compressedSummary = '';
+    if (!Array.isArray(s.storyLog.entries)) s.storyLog.entries = [];
+
     if (!s.stats || typeof s.stats !== 'object') s.stats = cloneDeep(DEFAULT_SETTINGS.stats);
     STAT_DEFS.forEach(d => { if (typeof s.stats[d.key] !== 'number' || Number.isNaN(s.stats[d.key])) s.stats[d.key] = DEFAULT_SETTINGS.stats[d.key]; });
     if (typeof s.worldRules !== 'string') s.worldRules = DEFAULT_SETTINGS.worldRules;
     if (!s.currentLocation || typeof s.currentLocation !== 'object') s.currentLocation = cloneDeep(DEFAULT_SETTINGS.currentLocation);
     s.castFolders = Array.isArray(s.castFolders) ? s.castFolders.filter(f => f?.id && f?.name).map(f => ({ id: String(f.id), name: String(f.name).trim().slice(0, 48) })) : [];
     s.cast = Array.isArray(s.cast) ? s.cast.map((m, i) => normalizeCastMember(m, i)).filter(Boolean) : [];
+
     if (!s.progression || typeof s.progression !== 'object') s.progression = cloneDeep(DEFAULT_SETTINGS.progression);
     if (!Array.isArray(s.progression.customStages) || !s.progression.customStages.length) s.progression.customStages = [...DEFAULT_SETTINGS.progression.customStages];
     if (typeof s.progression.customRaceName !== 'string') s.progression.customRaceName = DEFAULT_SETTINGS.progression.customRaceName;
@@ -279,16 +329,31 @@ function migrateSettings(s) {
     if (!s.spiritPower.zanpakuto || typeof s.spiritPower.zanpakuto !== 'object') s.spiritPower.zanpakuto = cloneDeep(DEFAULT_SETTINGS.spiritPower.zanpakuto);
     const z = s.spiritPower.zanpakuto;
     const zDef = DEFAULT_SETTINGS.spiritPower.zanpakuto;
-    for (const k of ['spiritName', 'swordName', 'shikaiName', 'shikaiCommand', 'bankaiName', 'personality', 'appearance', 'avatar', 'notes']) {
+    for (const k of ['spiritName', 'swordName', 'personality', 'appearance', 'avatar', 'notes']) {
         if (typeof z[k] !== 'string') z[k] = zDef[k];
     }
     if (!/^#[0-9a-fA-F]{6}$/.test(z.color || '')) z.color = '#38bdf8';
-    z.stageIndex = Math.max(0, Math.min(ZANPAKUTO_STAGES.length - 1, Number(z.stageIndex || 0)));
+    z.stageIndex = Math.max(0, Math.min(ZANPAKUTO_TRACK_STAGES.length - 1, Number(z.stageIndex || 0)));
     z.stagePercent = Math.max(0, Math.min(100, Number(z.stagePercent || 0)));
-    z.abilities = Array.isArray(z.abilities) ? z.abilities.map(normalizeAbility).filter(Boolean) : [];
+
+    // Migrate old shikaiName/shikaiCommand/bankaiName into per-stage metadata
+    if (!z.stageMeta || typeof z.stageMeta !== 'object') z.stageMeta = cloneDeep(zDef.stageMeta);
+    for (const st of ZANPAKUTO_ABILITY_STAGES) {
+        if (!z.stageMeta[st.key] || typeof z.stageMeta[st.key] !== 'object') {
+            z.stageMeta[st.key] = { stageName: '', releaseCommand: '', appearance: '', notes: '' };
+        }
+    }
+    if (!z.stageMeta.Sealed.stageName && z.swordName) z.stageMeta.Sealed.stageName = z.swordName;
+    if (z.shikaiName && !z.stageMeta.Shikai.stageName) z.stageMeta.Shikai.stageName = z.shikaiName;
+    if (z.shikaiCommand && !z.stageMeta.Shikai.releaseCommand) z.stageMeta.Shikai.releaseCommand = z.shikaiCommand;
+    if (z.bankaiName && !z.stageMeta['True Bankai'].stageName) z.stageMeta['True Bankai'].stageName = z.bankaiName;
+
+    // Migrate existing zanpakuto abilities -> Stage 1 ('Sealed') / type 'Special'
+    z.abilities = Array.isArray(z.abilities) ? z.abilities.map(a => normalizeAbility(a, 'Sealed')).filter(Boolean) : [];
     if (!s.spiritPower.otherRaces || typeof s.spiritPower.otherRaces !== 'object') s.spiritPower.otherRaces = {};
     if (!Array.isArray(s.spiritPower.innerWorldHistory)) s.spiritPower.innerWorldHistory = [];
-    s.schemaVersion = 2;
+
+    s.schemaVersion = 3;
     return s;
 }
 
@@ -321,18 +386,14 @@ function notify(type, message) {
             window.toastr[type](message, 'Bleach RPG Hub');
             return;
         }
-    } catch { /* fallback below */ }
+    } catch { /* fallback */ }
     let box = document.getElementById('brh-toast-container');
-    if (!box) {
-        box = document.createElement('div');
-        box.id = 'brh-toast-container';
-        document.body.appendChild(box);
-    }
+    if (!box) { box = document.createElement('div'); box.id = 'brh-toast-container'; document.body.appendChild(box); }
     const el = document.createElement('div');
     el.className = `brh-toast brh-toast-${type || 'info'}`;
     el.textContent = message;
     box.appendChild(el);
-    setTimeout(() => el.remove(), 3400);
+    setTimeout(() => el.remove(), 3600);
 }
 
 const getActiveRaceInfo = prog => prog.raceId === 'custom'
@@ -341,13 +402,34 @@ const getActiveRaceInfo = prog => prog.raceId === 'custom'
 
 const getMemberRace = m => (m.race === 'Other' && m.customRace) ? m.customRace : (m.race || 'Unknown');
 const getMemberRel = m => {
-    const r = m.relationship || { type: 'Stranger', customType: '', intensity: 20, notes: '' };
-    return { label: r.type === 'Custom' && r.customType ? r.customType : (r.type || 'Stranger'), intensity: r.intensity ?? 20, notes: r.notes || '' };
+    const r = m.relationship || { type: 'Stranger', customType: '', intensity: 20, notes: '', locked: false };
+    return { label: r.type === 'Custom' && r.customType ? r.customType : (r.type || 'Stranger'), intensity: r.intensity ?? 20, notes: r.notes || '', locked: Boolean(r.locked) };
 };
+const abilityTypeClass = t => `brh-abtype-${String(t || 'Special').toLowerCase()}`;
 
 // ============================================================================
-// 3. AI CONTEXT INJECTION & PRESENT-CAST SCANNER
+// 3. STORY MEMORY, AI CONTEXT INJECTION & UNLOCKED-ONLY POWER FILTER
 // ============================================================================
+
+function buildStoryMemoryBlock(s, { maxEntries = 6, forSpirit = false } = {}) {
+    const log = s.storyLog || { compressedSummary: '', entries: [] };
+    const recent = (log.entries || []).slice(-maxEntries).map(e => `- ${e.text}`).join('\n');
+    const older = (log.compressedSummary || '').trim();
+    if (!older && !recent) return '';
+    const userName = getSTContext().name1 || '{{user}}';
+    if (forSpirit) {
+        return [
+            `What you sense through ${userName}'s soul and lived experiences:`,
+            older ? `Earlier memories: ${older}` : '',
+            recent ? `Recent events:\n${recent}` : '',
+        ].filter(Boolean).join('\n');
+    }
+    return [
+        '[Story Memory]',
+        older ? `Earlier: ${older.slice(0, 420)}` : '',
+        recent ? `Recent:\n${recent}` : '',
+    ].filter(Boolean).join('\n');
+}
 
 function findPresentCast(s) {
     if (!s.autoInjectCast || !s.cast.length) return [];
@@ -367,37 +449,49 @@ function findPresentCast(s) {
     return s.cast.filter(m => {
         const full = String(m.name || '').trim();
         if (full.length < 2) return false;
-        const patFull = new RegExp(`(^|[^\\p{L}\\p{N}_])${escapeRegex(full)}([^\\p{L}\\p{N}_]|$)`, 'iu');
-        if (patFull.test(haystack)) return true;
+        if (new RegExp(`(^|[^\\p{L}\\p{N}_])${escapeRegex(full)}([^\\p{L}\\p{N}_]|$)`, 'iu').test(haystack)) return true;
         const first = full.split(/\s+/)[0];
-        if (first && first.length >= 3 && first !== full) {
-            return new RegExp(`(^|[^\\p{L}\\p{N}_])${escapeRegex(first)}([^\\p{L}\\p{N}_]|$)`, 'iu').test(haystack);
-        }
-        return false;
+        return first && first.length >= 3 && first !== full && new RegExp(`(^|[^\\p{L}\\p{N}_])${escapeRegex(first)}([^\\p{L}\\p{N}_]|$)`, 'iu').test(haystack);
     });
 }
 
+/**
+ * Only injects UNLOCKED progression stages and their abilities into AI context.
+ * Locked stages (above current progression) are never injected.
+ */
 function buildSpiritContextLine(s) {
     const raceId = s.progression.raceId || 'soul_reaper';
     if (raceId === 'soul_reaper') {
         const z = s.spiritPower.zanpakuto;
-        const p = [`Zanpakutō: Sword="${z.swordName}", Spirit="${z.spiritName}", Stage=${ZANPAKUTO_STAGES[z.stageIndex]} (${z.stagePercent}%)`];
-        if (z.shikaiName || z.shikaiCommand) p.push(`Shikai: ${z.shikaiName || 'Unnamed'}${z.shikaiCommand ? ` ("${z.shikaiCommand}")` : ''}`);
-        if (z.bankaiName) p.push(`Bankai: ${z.bankaiName}`);
-        if (z.personality) p.push(`Spirit Personality: ${z.personality.slice(0, 150)}`);
-        if (z.abilities.length) p.push('Abilities: ' + z.abilities.slice(0, 5).map(a => `${a.name}${a.howItWorks ? ` [${a.howItWorks.slice(0, 100)}]` : ''}${a.visual ? ` (Visual: ${a.visual.slice(0, 80)})` : ''}`).join('; '));
-        if (z.notes) p.push(`Notes: ${z.notes.slice(0, 140)}`);
-        return p.join(' | ');
+        const unlockedKeys = ZANPAKUTO_ABILITY_STAGES.filter(st => z.stageIndex >= st.unlockAt).map(st => st.key);
+        const unlockedSet = new Set(unlockedKeys);
+        const parts = [`Zanpakutō: Sword="${z.swordName}", Spirit="${z.spiritName}", Mastery=${ZANPAKUTO_TRACK_STAGES[z.stageIndex]} (${z.stagePercent}%)`];
+        for (const key of unlockedKeys) {
+            const meta = z.stageMeta[key] || {};
+            const info = [meta.stageName, meta.releaseCommand ? `Cmd:"${meta.releaseCommand}"` : '', meta.appearance ? `Look:${meta.appearance.slice(0, 70)}` : ''].filter(Boolean).join(', ');
+            if (info) parts.push(`${key}[${info}]`);
+        }
+        const unlockedAbs = z.abilities.filter(a => unlockedSet.has(a.stage));
+        if (unlockedAbs.length) {
+            parts.push('Unlocked Abilities: ' + unlockedAbs.slice(0, 8).map(a => `${a.name} (${a.stage}/${a.type})${a.howItWorks ? ` Works:${a.howItWorks.slice(0, 90)}` : ''}${a.visual ? ` Visual:${a.visual.slice(0, 70)}` : ''}`).join('; '));
+        }
+        if (z.notes) parts.push(`Notes: ${z.notes.slice(0, 120)}`);
+        return parts.join(' | ');
     }
+
+    const stages = getOtherRaceStages(s, raceId);
     const path = OTHER_RACE_POWERS[raceId] || OTHER_RACE_POWERS.custom;
     const e = getOtherRaceEntry(s, raceId);
-    const stage = path.stages[Math.min(e.stageIndex, path.stages.length - 1)] || path.stages[0];
-    const p = [`${path.title}: Stage=${stage} (${e.stagePercent}%)`];
-    if (e.special1) p.push(`${path.l1}: ${e.special1.slice(0, 120)}`);
-    if (e.special2) p.push(`${path.l2}: ${e.special2.slice(0, 120)}`);
-    if (e.abilities.length) p.push('Abilities: ' + e.abilities.slice(0, 5).map(a => `${a.name}${a.howItWorks ? ` [${a.howItWorks.slice(0, 100)}]` : ''}${a.visual ? ` (Visual: ${a.visual.slice(0, 80)})` : ''}`).join('; '));
-    if (e.notes) p.push(`Notes: ${e.notes.slice(0, 140)}`);
-    return p.join(' | ');
+    const unlockedSet = new Set(stages.slice(0, e.stageIndex + 1));
+    const parts = [`${path.title}: Stage=${stages[e.stageIndex]} (${e.stagePercent}%)`];
+    if (e.special1) parts.push(`${path.l1}: ${e.special1.slice(0, 100)}`);
+    if (e.special2) parts.push(`${path.l2}: ${e.special2.slice(0, 100)}`);
+    const unlockedAbs = e.abilities.filter(a => unlockedSet.has(a.stage));
+    if (unlockedAbs.length) {
+        parts.push('Unlocked Abilities: ' + unlockedAbs.slice(0, 8).map(a => `${a.name} (${a.stage}/${a.type})${a.howItWorks ? ` Works:${a.howItWorks.slice(0, 90)}` : ''}${a.visual ? ` Visual:${a.visual.slice(0, 70)}` : ''}`).join('; '));
+    }
+    if (e.notes) parts.push(`Notes: ${e.notes.slice(0, 120)}`);
+    return parts.join(' | ');
 }
 
 function buildExtensionPromptText() {
@@ -406,28 +500,29 @@ function buildExtensionPromptText() {
     const userName = ctx.name1 || '{{user}}';
     const race = getActiveRaceInfo(s.progression);
     const idx = Math.max(0, Math.min(s.progression.stageIndex || 0, race.stages.length - 1));
-    const curStage = race.stages[idx] || race.stages[0];
-    const nextStage = race.stages[idx + 1] || 'Peak';
     const loc = s.currentLocation || DEFAULT_SETTINGS.currentLocation;
 
     const lines = [
         '[Bleach RPG Hub — Active State]',
-        `Player (${userName}): ${race.name} — Stage ${idx + 1}/${race.stages.length} ${curStage} (${Math.round(s.progression.stagePercent || 0)}% toward ${nextStage})`,
-        `Player Special Power: ${buildSpiritContextLine(s)}`,
+        `Player (${userName}): ${race.name} — Stage ${idx + 1}/${race.stages.length} ${race.stages[idx]} (${Math.round(s.progression.stagePercent || 0)}%)`,
+        `Player Power (Unlocked Only): ${buildSpiritContextLine(s)}`,
         `Player Stats: ${STAT_DEFS.map(d => `${d.label}:${s.stats[d.key]}`).join(' | ')}`,
         `Location: ${loc.locationName}, ${loc.realmName}`,
     ];
 
     if (s.worldRules.trim()) lines.push('World Rules:\n' + s.worldRules.trim());
 
+    const storyBlock = buildStoryMemoryBlock(s, { maxEntries: 6, forSpirit: false });
+    if (storyBlock) lines.push(storyBlock);
+
     const present = findPresentCast(s);
     if (present.length) {
         const castLines = present.slice(0, 8).map(m => {
             const rel = getMemberRel(m);
-            const head = `- ${m.name} (${getMemberRace(m)}${m.rank ? `, ${m.rank}` : ''}) | Rel w/ ${userName}: ${rel.label} ${rel.intensity}/100${rel.notes ? ` (${rel.notes.slice(0, 100)})` : ''}`;
-            const notes = m.description ? `  Notes: ${m.description.slice(0, 160)}` : '';
+            const head = `- ${m.name} (${getMemberRace(m)}${m.rank ? `, ${m.rank}` : ''}) | Rel w/ ${userName}: ${rel.label} ${rel.intensity}/100${rel.notes ? ` (${rel.notes.slice(0, 90)})` : ''}`;
+            const notes = m.description ? `  Notes: ${m.description.slice(0, 150)}` : '';
             const abs = m.abilities.length
-                ? '  Abilities: ' + m.abilities.slice(0, 5).map(a => `${a.name} [${a.type}/${a.powerLevel}]${a.howItWorks ? ` Works:${a.howItWorks.slice(0, 110)}` : ''}${a.visual ? ` Visual:${a.visual.slice(0, 90)}` : ''}`).join(' ; ')
+                ? '  Abilities: ' + m.abilities.slice(0, 6).map(a => `${a.name} [${a.stage} | ${a.type} | ${a.powerLevel}]${a.howItWorks ? ` Works:${a.howItWorks.slice(0, 95)}` : ''}${a.visual ? ` Visual:${a.visual.slice(0, 75)}` : ''}`).join(' ; ')
                 : '';
             return [head, notes, abs].filter(Boolean).join('\n');
         });
@@ -442,21 +537,11 @@ function buildExtensionPromptText() {
 function syncExtensionPrompt() {
     const ctx = getSTContext();
     if (typeof ctx.setExtensionPrompt !== 'function') {
-        if (!promptApiWarned) {
-            promptApiWarned = true;
-            console.warn('[BleachHub] setExtensionPrompt not found on getContext().');
-        }
+        if (!promptApiWarned) { promptApiWarned = true; console.warn('[BleachHub] setExtensionPrompt missing on getContext().'); }
         return false;
     }
     try {
-        ctx.setExtensionPrompt(
-            PROMPT_KEY,
-            buildExtensionPromptText(),
-            ctx.extensionPromptTypes?.IN_CHAT ?? 1,
-            1,
-            false,
-            ctx.extensionPromptRoles?.SYSTEM ?? 0
-        );
+        ctx.setExtensionPrompt(PROMPT_KEY, buildExtensionPromptText(), ctx.extensionPromptTypes?.IN_CHAT ?? 1, 1, false, ctx.extensionPromptRoles?.SYSTEM ?? 0);
         return true;
     } catch (err) {
         console.error('[BleachHub] setExtensionPrompt failed:', err);
@@ -465,7 +550,285 @@ function syncExtensionPrompt() {
 }
 
 // ============================================================================
-// 4. CHAT FORMATTER — REAL SILLYTAVERN DOM (<p> text node "Name: " + <q>)
+// 4. MESSAGE SCANNER (RELATIONSHIPS + ROLLING STORY LOG + UNDO)
+// ============================================================================
+
+async function compressOverflowStoryEntries(s) {
+    if (s.storyLog.entries.length <= STORY_LOG_LIMIT) return;
+    const cutCount = s.storyLog.entries.length - 20; // compress oldest batch down to 20 recent entries
+    const oldest = s.storyLog.entries.splice(0, cutCount);
+    const oldText = oldest.map(e => `- ${e.text}`).join('\n');
+
+    try {
+        const sys = 'Compress these Bleach RPG story events into one concise paragraph (max 450 characters) preserving key allies, battles, betrayals, and milestones. Return plain text only.';
+        const prompt = `${s.storyLog.compressedSummary ? `Previous summary:\n${s.storyLog.compressedSummary}\n\n` : ''}Events to merge:\n${oldText}\n\nMerged summary:`;
+        const merged = String(await callBackgroundAi(sys, prompt) || '').trim();
+        if (merged) {
+            s.storyLog.compressedSummary = merged.slice(0, 650);
+            return;
+        }
+    } catch (err) {
+        console.warn('[BleachHub] Story log AI compression failed, using compact fallback:', err);
+    }
+    const fallback = [s.storyLog.compressedSummary, ...oldest.map(e => e.text)].filter(Boolean).join(' ');
+    s.storyLog.compressedSummary = fallback.slice(-650);
+}
+
+function resolveValidRelationshipStatus(rawStatus, currentRel) {
+    if (typeof rawStatus !== 'string' || !rawStatus.trim()) return null;
+    const clean = rawStatus.trim();
+    const exact = RELATIONSHIPS.find(r => r !== 'Custom' && r.toLowerCase() === clean.toLowerCase());
+    if (exact) return { type: exact, customType: '' };
+    if (currentRel.type === 'Custom' && currentRel.customType && currentRel.customType.toLowerCase() === clean.toLowerCase()) {
+        return { type: 'Custom', customType: currentRel.customType };
+    }
+    return null;
+}
+
+function saveSceneOnMessage(mesIndex, sceneMembers) {
+    try {
+        const ctx = getSTContext();
+        if (!Array.isArray(ctx.chat) || !ctx.chat[mesIndex]) return;
+        const msg = ctx.chat[mesIndex];
+        if (!msg.extra || typeof msg.extra !== 'object') msg.extra = {};
+
+        const payload = sceneMembers.map(m => ({ id: m.id, name: m.name, rel: getMemberRel(m).label }));
+        msg.extra.bleach_scene = payload;
+
+        // Mirror into active swipe_info if present so swipes remember their own scene
+        if (Array.isArray(msg.swipe_info) && typeof msg.swipe_id === 'number') {
+            if (!msg.swipe_info[msg.swipe_id] || typeof msg.swipe_info[msg.swipe_id] !== 'object') {
+                msg.swipe_info[msg.swipe_id] = {};
+            }
+            if (!msg.swipe_info[msg.swipe_id].extra || typeof msg.swipe_info[msg.swipe_id].extra !== 'object') {
+                msg.swipe_info[msg.swipe_id].extra = {};
+            }
+            msg.swipe_info[msg.swipe_id].extra.bleach_scene = payload;
+        }
+
+        if (typeof ctx.saveChat === 'function') {
+            Promise.resolve(ctx.saveChat()).catch(err => console.warn('[BleachHub] saveChat warning:', err));
+        }
+    } catch (err) {
+        console.warn('[BleachHub] Failed saving message extra.bleach_scene:', err);
+    }
+}
+
+function getLatestAiMessageIndex() {
+    const ctx = getSTContext();
+    if (!Array.isArray(ctx.chat)) return -1;
+    for (let i = ctx.chat.length - 1; i >= 0; i--) {
+        if (ctx.chat[i] && !ctx.chat[i].is_user && !ctx.chat[i].is_system && String(ctx.chat[i].mes || '').trim()) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+async function runMessageScan(targetIndex = null, { manual = false } = {}) {
+    if (uiState.messageScanBusy) {
+        if (manual) notify('info', 'A message scan is already running.');
+        return;
+    }
+
+    const s = getSettings();
+    const ctx = getSTContext();
+    if (!Array.isArray(ctx.chat) || !ctx.chat.length) {
+        if (manual) notify('warning', 'No chat messages to scan.');
+        return;
+    }
+
+    const mesIdx = (typeof targetIndex === 'number' && ctx.chat[targetIndex] && !ctx.chat[targetIndex].is_user)
+        ? targetIndex
+        : getLatestAiMessageIndex();
+
+    if (mesIdx < 0) {
+        if (manual) notify('warning', 'No AI message found to scan.');
+        return;
+    }
+
+    uiState.messageScanBusy = true;
+    try {
+        const start = Math.max(0, mesIdx - 2);
+        const slice = ctx.chat.slice(start, mesIdx + 1);
+        const userName = ctx.name1 || '{{user}}';
+        const excerpt = slice.map((m, i) => `[${m.is_user ? userName : (m.name || 'Narrator')}]: ${String(m.mes || '').slice(0, 1400)}`).join('\n\n');
+
+        const castSummary = s.cast.map(c => {
+            const r = getMemberRel(c);
+            return `${c.name} (status: ${r.label}, intensity: ${r.intensity}/100${r.locked ? ', LOCKED' : ''})`;
+        }).join('; ');
+
+        const validStatuses = RELATIONSHIPS.filter(r => r !== 'Custom').join(', ');
+        const sys = [
+            'Analyze the latest Bleach RP message (with the previous 2 messages for context) and return ONLY valid JSON with NO markdown fences:',
+            '{"scene":["Cast Name"],"relationship_changes":[{"name":"Cast Name","new_status":"Friend","intensity_delta":5,"reason":"brief reason"}],"events":"1-2 sentence summary of what happened."}',
+            `Known cast characters: ${castSummary || 'None'}`,
+            `Allowed relationship statuses ONLY: ${validStatuses}.`,
+            'Rules:',
+            '- scene: list ONLY known cast character names currently present or speaking in the latest message.',
+            '- relationship_changes: ONLY include cast members whose feeling toward the player meaningfully shifted in the latest message. Keep intensity_delta between -15 and +15. Skip LOCKED characters.',
+            '- events: 1-2 concise sentences summarizing key plot events.',
+        ].join('\n');
+
+        const raw = await callBackgroundAi(sys, `${excerpt}\n\nReturn valid JSON only:`);
+        let cleaned = String(raw || '').trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
+        const bStart = cleaned.indexOf('{'), bEnd = cleaned.lastIndexOf('}');
+        if (bStart !== -1 && bEnd > bStart) cleaned = cleaned.slice(bStart, bEnd + 1);
+
+        let parsed;
+        try {
+            parsed = JSON.parse(cleaned);
+        } catch (parseErr) {
+            console.warn('[BleachHub] Message scan JSON parse failed (failing silently):', parseErr, raw);
+            if (manual) notify('warning', 'Scan returned invalid JSON (see console).');
+            return;
+        }
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+            console.warn('[BleachHub] Message scan returned non-object JSON.');
+            return;
+        }
+
+        const castMap = buildCastMap();
+
+        // 1. Scene participants
+        const sceneMatched = [];
+        const seenScene = new Set();
+        if (Array.isArray(parsed.scene)) {
+            for (const rawName of parsed.scene) {
+                const m = castMap.get(String(rawName || '').trim().toLowerCase());
+                if (m && !seenScene.has(m.id)) { seenScene.add(m.id); sceneMatched.push(m); }
+            }
+        }
+        // Fallback: also detect cast names explicitly written in that AI message
+        const msgText = String(ctx.chat[mesIdx].mes || '');
+        for (const m of s.cast) {
+            if (seenScene.has(m.id) || m.name.length < 2) continue;
+            if (new RegExp(`(^|[^\\p{L}\\p{N}_])${escapeRegex(m.name)}([^\\p{L}\\p{N}_]|$)`, 'iu').test(msgText)) {
+                seenScene.add(m.id);
+                sceneMatched.push(m);
+            }
+        }
+        saveSceneOnMessage(mesIdx, sceneMatched);
+
+        // 2. Relationship changes (clamped to +/-15, respecting locks, recording undo snapshot)
+        const undoChanges = [];
+        if (Array.isArray(parsed.relationship_changes)) {
+            for (const ch of parsed.relationship_changes) {
+                if (!ch || typeof ch !== 'object') continue;
+                const member = castMap.get(String(ch.name || '').trim().toLowerCase());
+                if (!member || member.relationship.locked) continue;
+
+                const prevLabel = getMemberRel(member).label;
+                const prevIntensity = member.relationship.intensity;
+                const rawDelta = Number(ch.intensity_delta || 0);
+                const clampedDelta = Number.isFinite(rawDelta) ? Math.max(-INTENSITY_DELTA_CAP, Math.min(INTENSITY_DELTA_CAP, Math.round(rawDelta))) : 0;
+                const nextStatus = resolveValidRelationshipStatus(ch.new_status, member.relationship);
+
+                const statusChanged = Boolean(nextStatus && (nextStatus.type !== member.relationship.type || nextStatus.customType !== member.relationship.customType));
+                if (!statusChanged && clampedDelta === 0) continue;
+
+                undoChanges.push({
+                    memberId: member.id,
+                    name: member.name,
+                    prevType: member.relationship.type,
+                    prevCustomType: member.relationship.customType,
+                    prevIntensity,
+                    prevNotes: member.relationship.notes,
+                });
+
+                if (nextStatus) {
+                    member.relationship.type = nextStatus.type;
+                    member.relationship.customType = nextStatus.customType;
+                }
+                member.relationship.intensity = Math.max(0, Math.min(100, prevIntensity + clampedDelta));
+
+                const nextLabel = getMemberRel(member).label;
+                const deltaStr = clampedDelta >= 0 ? `+${clampedDelta}` : `${clampedDelta}`;
+                const toastMsg = prevLabel !== nextLabel
+                    ? `${member.name}: ${prevLabel} -> ${nextLabel} (${deltaStr})`
+                    : `${member.name}: ${nextLabel} (${deltaStr})`;
+                notify('info', toastMsg);
+            }
+        }
+        if (undoChanges.length) {
+            s.lastRelUndo = { ts: Date.now(), changes: undoChanges };
+        }
+
+        // 3. Story log event summary
+        if (typeof parsed.events === 'string' && parsed.events.trim()) {
+            s.storyLog.entries.push({
+                id: `ev_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+                ts: Date.now(),
+                mesIndex: mesIdx,
+                text: parsed.events.trim().slice(0, 320),
+            });
+            await compressOverflowStoryEntries(s);
+        }
+
+        saveSettings({ bumpCastRevision: undoChanges.length > 0 });
+        renderSceneFooterForMessage(mesIdx);
+        if (undoChanges.length) renderAllSceneFooters();
+        if (manual) notify('success', `Scanned message #${mesIdx + 1}: ${sceneMatched.length} in scene, ${undoChanges.length} relationship change(s).`);
+    } catch (err) {
+        console.warn('[BleachHub] Message scan failed silently:', err);
+        if (manual) notify('error', `Message scan failed: ${err.message}`);
+    } finally {
+        uiState.messageScanBusy = false;
+        if (uiState.isOpen && uiState.activeTab === 'system') renderActiveTab();
+    }
+}
+
+function undoLastRelationshipChange() {
+    const s = getSettings();
+    if (!s.lastRelUndo || !Array.isArray(s.lastRelUndo.changes) || !s.lastRelUndo.changes.length) {
+        notify('info', 'Nothing to undo.');
+        return;
+    }
+    const names = [];
+    for (const item of s.lastRelUndo.changes) {
+        const m = s.cast.find(c => c.id === item.memberId);
+        if (!m) continue;
+        m.relationship.type = item.prevType;
+        m.relationship.customType = item.prevCustomType;
+        m.relationship.intensity = item.prevIntensity;
+        m.relationship.notes = item.prevNotes;
+        names.push(m.name);
+    }
+    s.lastRelUndo = null;
+    saveSettings({ bumpCastRevision: true });
+    renderAllSceneFooters();
+    notify('success', `Reverted relationship change for: ${names.join(', ') || 'cast'}.`);
+    if (uiState.isOpen) renderActiveTab();
+}
+
+function maybeAutoScanAiMessage(mesIndex) {
+    try {
+        const s = getSettings();
+        if (!s.scanner.enabled || s.scanner.mode === 'manual') return;
+        const ctx = getSTContext();
+        const idx = typeof mesIndex === 'number' ? mesIndex : getLatestAiMessageIndex();
+        const msg = ctx.chat?.[idx];
+        if (!msg || msg.is_user || msg.is_system) return;
+
+        const sig = `${idx}:${String(msg.mes || '').slice(0, 80)}:${String(msg.mes || '').length}`;
+        if (sig === lastAutoScannedSig) return;
+        lastAutoScannedSig = sig;
+
+        if (s.scanner.mode === 'everyN') {
+            s.scanner.msgCounter = (s.scanner.msgCounter || 0) + 1;
+            saveSettings();
+            if (s.scanner.msgCounter % s.scanner.everyN !== 0) return;
+        }
+        // Run async without blocking chat
+        setTimeout(() => { void runMessageScan(idx, { manual: false }); }, 250);
+    } catch (err) {
+        console.warn('[BleachHub] Auto-scan scheduler warning:', err);
+    }
+}
+
+// ============================================================================
+// 5. CHAT DIALOGUE FORMATTER & PERSISTENT SCENE FOOTER
 // ============================================================================
 
 function buildCastMap() {
@@ -522,8 +885,7 @@ function findSpeakerBeforeQuote(qEl, castMap) {
         if (/^\s*:\s*$/.test(val) && prev.previousSibling?.nodeType === Node.ELEMENT_NODE) {
             const el = prev.previousSibling;
             if (!el.matches('img[data-brh-avatar="1"], q')) {
-                const rawName = (el.textContent || '').replace(/^[\s*_[\]()]+|[\s*_[\]()]+$/g, '').trim();
-                const member = castMap.get(rawName.toLowerCase());
+                const member = castMap.get((el.textContent || '').replace(/^[\s*_[\]()]+|[\s*_[\]()]+$/g, '').trim().toLowerCase());
                 if (member) return { mode: 'element', el, member };
             }
         }
@@ -579,14 +941,110 @@ function processParagraph(p, castMap) {
     p.dataset.brhQCount = String(quotes.length);
 }
 
+function getSceneDataForMessage(msg) {
+    if (!msg) return null;
+    if (Array.isArray(msg.swipe_info) && typeof msg.swipe_id === 'number') {
+        const swipeScene = msg.swipe_info[msg.swipe_id]?.extra?.bleach_scene;
+        if (Array.isArray(swipeScene) && swipeScene.length) return swipeScene;
+    }
+    const extraScene = msg.extra?.bleach_scene;
+    return Array.isArray(extraScene) && extraScene.length ? extraScene : null;
+}
+
+function renderSceneFooterOnMesEl(mesEl, settings, castById, castByName) {
+    if (!mesEl) return;
+    const mesId = Number(mesEl.getAttribute('mesid'));
+    if (Number.isNaN(mesId)) return;
+
+    const existingFooters = mesEl.querySelectorAll('[data-brh-scene-footer="1"]');
+    if (!settings.showSceneFooter) {
+        existingFooters.forEach(f => f.remove());
+        delete mesEl.dataset.brhFooterSig;
+        return;
+    }
+
+    const ctx = getSTContext();
+    const msg = Array.isArray(ctx.chat) ? ctx.chat[mesId] : null;
+    if (!msg || msg.is_user || msg.is_system) {
+        existingFooters.forEach(f => f.remove());
+        return;
+    }
+
+    const scene = getSceneDataForMessage(msg);
+    if (!scene || !scene.length) {
+        existingFooters.forEach(f => f.remove());
+        delete mesEl.dataset.brhFooterSig;
+        return;
+    }
+
+    const sig = `${castStyleRevision}|${scene.map(x => `${x.id || x.name}:${x.rel || ''}`).join(',')}`;
+    if (mesEl.dataset.brhFooterSig === sig && existingFooters.length === 1) return;
+
+    existingFooters.forEach(f => f.remove());
+
+    const footer = document.createElement('div');
+    footer.className = 'brh-scene-footer';
+    footer.dataset.brhSceneFooter = '1';
+
+    footer.innerHTML = scene.map(item => {
+        const live = (item.id && castById.get(item.id)) || castByName.get(String(item.name || '').toLowerCase());
+        const name = live ? live.name : String(item.name || 'Unknown');
+        const color = live ? live.color : '#94a3b8';
+        const relLabel = live ? getMemberRel(live).label : (item.rel || 'Stranger');
+        const av = live?.avatar || makeInitialsAvatarDataUri(name, color);
+        return `<span class="brh-sf-chip"><img class="brh-sf-av" src="${escapeHtml(av)}" alt="${escapeHtml(name)}" style="border-color:${escapeHtml(color)};"><span class="brh-sf-name" style="color:${escapeHtml(color)};">${escapeHtml(name)}</span><span class="brh-sf-rel"> - ${escapeHtml(relLabel)}</span></span>`;
+    }).join('');
+
+    const mesText = mesEl.querySelector('.mes_text');
+    if (mesText && mesText.parentNode) {
+        mesText.parentNode.insertBefore(footer, mesText.nextSibling);
+        mesEl.dataset.brhFooterSig = sig;
+    }
+}
+
+function renderSceneFooterForMessage(mesId) {
+    if (isApplyingChatStyles) return;
+    try {
+        isApplyingChatStyles = true;
+        const s = getSettings();
+        const mesEl = document.querySelector(`#chat .mes[mesid="${mesId}"]`);
+        if (!mesEl) return;
+        const byId = new Map(s.cast.map(c => [c.id, c]));
+        const byName = buildCastMap();
+        renderSceneFooterOnMesEl(mesEl, s, byId, byName);
+    } catch (err) {
+        console.error('[BleachHub] Scene footer error:', err);
+    } finally {
+        isApplyingChatStyles = false;
+    }
+}
+
+function renderAllSceneFooters() {
+    if (isApplyingChatStyles) return;
+    try {
+        isApplyingChatStyles = true;
+        const s = getSettings();
+        const byId = new Map(s.cast.map(c => [c.id, c]));
+        const byName = buildCastMap();
+        document.querySelectorAll('#chat .mes').forEach(el => renderSceneFooterOnMesEl(el, s, byId, byName));
+    } catch (err) {
+        console.error('[BleachHub] renderAllSceneFooters error:', err);
+    } finally {
+        isApplyingChatStyles = false;
+    }
+}
+
 function formatMessageById(messageId) {
     if (isApplyingChatStyles) return;
     try {
         isApplyingChatStyles = true;
+        const s = getSettings();
         const map = buildCastMap();
-        if (!map.size) return;
-        const mesText = document.querySelector(`#chat .mes[mesid="${messageId}"] .mes_text`);
-        mesText?.querySelectorAll('p').forEach(p => processParagraph(p, map));
+        const mesEl = document.querySelector(`#chat .mes[mesid="${messageId}"]`);
+        if (mesEl) {
+            if (map.size) mesEl.querySelectorAll('.mes_text p').forEach(p => processParagraph(p, map));
+            renderSceneFooterOnMesEl(mesEl, s, new Map(s.cast.map(c => [c.id, c])), map);
+        }
     } catch (err) {
         console.error('[BleachHub] formatMessageById error:', err);
     } finally {
@@ -600,12 +1058,15 @@ function formatAllMessages() {
         isApplyingChatStyles = true;
         const chatEl = document.getElementById('chat');
         if (!chatEl) return;
+        const s = getSettings();
         const map = buildCastMap();
+        const byId = new Map(s.cast.map(c => [c.id, c]));
         if (!map.size) {
             chatEl.querySelectorAll('.mes_text p[data-brh-styled]').forEach(resetStyledParagraph);
-            return;
+        } else {
+            chatEl.querySelectorAll('.mes .mes_text p').forEach(p => processParagraph(p, map));
         }
-        chatEl.querySelectorAll('.mes .mes_text p').forEach(p => processParagraph(p, map));
+        chatEl.querySelectorAll('.mes').forEach(el => renderSceneFooterOnMesEl(el, s, byId, map));
     } catch (err) {
         console.error('[BleachHub] formatAllMessages error:', err);
     } finally {
@@ -622,7 +1083,7 @@ function startChatMutationObserver() {
             if (isApplyingChatStyles) return;
             if (!mutations.some(m => m.type === 'childList' && (m.addedNodes.length || m.removedNodes.length))) return;
             if (chatObserverTimer) clearTimeout(chatObserverTimer);
-            chatObserverTimer = setTimeout(() => { chatObserverTimer = null; formatAllMessages(); }, 60);
+            chatObserverTimer = setTimeout(() => { chatObserverTimer = null; formatAllMessages(); }, 90);
         });
         chatObserver.observe(chatEl, { childList: true, subtree: true });
         return true;
@@ -633,16 +1094,13 @@ function startChatMutationObserver() {
 }
 
 // ============================================================================
-// 5. WORLD INFO, AI CALLS, TRAVEL & SLASH COMMANDS
+// 6. WORLD INFO, AI CALLS, TRAVEL & SLASH COMMANDS
 // ============================================================================
 
 async function tryLoadWorldInfoModule() {
     if (cachedWorldInfoModule) return cachedWorldInfoModule;
     for (const p of ['../../../world-info.js', '../../../../scripts/world-info.js']) {
-        try {
-            const mod = await import(p);
-            if (mod) { cachedWorldInfoModule = mod; return mod; }
-        } catch { /* next */ }
+        try { const mod = await import(p); if (mod) { cachedWorldInfoModule = mod; return mod; } } catch { /* next */ }
     }
     return null;
 }
@@ -666,15 +1124,9 @@ async function listWorldInfoBooks() {
 
 async function fetchWorldInfoBook(name) {
     const ctx = getSTContext();
-    if (typeof ctx.loadWorldInfo === 'function') {
-        const d = await ctx.loadWorldInfo(name);
-        if (d?.entries) return d;
-    }
+    if (typeof ctx.loadWorldInfo === 'function') { const d = await ctx.loadWorldInfo(name); if (d?.entries) return d; }
     const mod = await tryLoadWorldInfoModule();
-    if (typeof mod?.loadWorldInfo === 'function') {
-        const d = await mod.loadWorldInfo(name);
-        if (d?.entries) return d;
-    }
+    if (typeof mod?.loadWorldInfo === 'function') { const d = await mod.loadWorldInfo(name); if (d?.entries) return d; }
     const headers = typeof ctx.getRequestHeaders === 'function' ? ctx.getRequestHeaders() : { 'Content-Type': 'application/json' };
     const res = await fetch('/api/worldinfo/get', { method: 'POST', headers, body: JSON.stringify({ name }) });
     if (!res.ok) throw new Error(`HTTP ${res.status} loading "${name}"`);
@@ -694,16 +1146,16 @@ async function callBackgroundAi(systemPrompt, userPrompt) {
 
 async function extractCharacterFromEntry(title, content) {
     const sys = [
-        'Extract a Bleach RPG character sheet from the lorebook entry. Return ONLY valid JSON (no markdown fences):',
-        '{"isCharacter":boolean,"name":string,"race":"Soul Reaper"|"Hollow"|"Arrancar"|"Quincy"|"Human"|"Fullbringer"|"Visored"|"Other","rank":string,"description":string,"abilities":[{"name":string,"type":string,"howItWorks":string,"visual":string,"powerLevel":"Low"|"Moderate"|"High"|"Lieutenant-Class"|"Captain-Class"|"Transcendent"}]}',
-        'Set isCharacter=true ONLY for specific characters. In howItWorks explain mechanics/limits/costs; in visual explain colours/sounds/Reiatsu effects.',
+        'Extract a Bleach RPG character sheet from this lorebook entry. Return ONLY valid JSON (no markdown fences):',
+        '{"isCharacter":boolean,"name":string,"race":"Soul Reaper"|"Hollow"|"Arrancar"|"Quincy"|"Human"|"Fullbringer"|"Visored"|"Other","rank":string,"description":string,"abilities":[{"name":string,"type":"Attack"|"Passive"|"Special"|"Buff"|"Debuff","stage":string,"howItWorks":string,"visual":string,"powerLevel":"Low"|"Moderate"|"High"|"Lieutenant-Class"|"Captain-Class"|"Transcendent"}]}',
+        'Set isCharacter=true ONLY for specific characters. stage examples: Base, Shikai, Bankai, Resurrección, Schrift, Vollständig. type MUST be one of Attack, Passive, Special, Buff, Debuff.',
     ].join('\n');
     const raw = await callBackgroundAi(sys, `Title: ${title}\nText:\n${String(content).slice(0, 3400)}\nJSON:`);
     let cleaned = String(raw || '').trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
     const sIdx = cleaned.indexOf('{'), eIdx = cleaned.lastIndexOf('}');
     if (sIdx !== -1 && eIdx > sIdx) cleaned = cleaned.slice(sIdx, eIdx + 1);
     const parsed = JSON.parse(cleaned);
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('Invalid JSON object');
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('Invalid JSON');
     if (parsed.isCharacter === false) return { isCharacter: false };
     const name = (typeof parsed.name === 'string' && parsed.name.trim()) ? parsed.name.trim().slice(0, 80) : title.slice(0, 80);
     if (!name) throw new Error('Missing name');
@@ -711,13 +1163,11 @@ async function extractCharacterFromEntry(title, content) {
     const race = CAST_RACES.includes(raceRaw) ? raceRaw : 'Other';
     const seen = new Set();
     const abilities = (Array.isArray(parsed.abilities) ? parsed.abilities : [])
-        .map(normalizeAbility)
+        .map(a => normalizeAbility(a, 'Base'))
         .filter(a => a && !seen.has(a.name.toLowerCase()) && seen.add(a.name.toLowerCase()))
         .slice(0, 12);
     return {
-        isCharacter: true,
-        name,
-        race,
+        isCharacter: true, name, race,
         customRace: race === 'Other' && raceRaw !== 'Other' ? raceRaw.slice(0, 50) : '',
         rank: typeof parsed.rank === 'string' ? parsed.rank.trim().slice(0, 60) : '',
         description: typeof parsed.description === 'string' ? parsed.description.trim().slice(0, 450) : '',
@@ -778,7 +1228,7 @@ function registerHubSlashCommands() {
 }
 
 // ============================================================================
-// 6. IMAGE COMPRESSION & TOUCH-FRIENDLY RGB COLOUR WHEEL
+// 7. IMAGE COMPRESSION, RGB COLOUR WHEEL & SHARED UI WIDGETS
 // ============================================================================
 
 function compressAvatarFile(file) {
@@ -791,10 +1241,8 @@ function compressAvatarFile(file) {
             img.onerror = () => reject(new Error('Could not decode image.'));
             img.onload = () => {
                 try {
-                    const c = document.createElement('canvas');
-                    c.width = MAX_AVATAR_PX; c.height = MAX_AVATAR_PX;
-                    const g = c.getContext('2d');
-                    const side = Math.min(img.width, img.height);
+                    const c = document.createElement('canvas'); c.width = MAX_AVATAR_PX; c.height = MAX_AVATAR_PX;
+                    const g = c.getContext('2d'), side = Math.min(img.width, img.height);
                     g.fillStyle = '#0f131b'; g.fillRect(0, 0, MAX_AVATAR_PX, MAX_AVATAR_PX);
                     g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high';
                     g.drawImage(img, Math.floor((img.width - side) / 2), Math.floor((img.height - side) / 2), side, side, 0, 0, MAX_AVATAR_PX, MAX_AVATAR_PX);
@@ -814,10 +1262,7 @@ function checkPayloadSize() {
     } catch { /* ignore */ }
 }
 
-const hexToRgb = hex => {
-    const h = /^#[0-9a-fA-F]{6}$/.test(hex || '') ? hex.slice(1) : '38bdf8';
-    return { r: parseInt(h.slice(0, 2), 16), g: parseInt(h.slice(2, 4), 16), b: parseInt(h.slice(4, 6), 16) };
-};
+const hexToRgb = hex => { const h = /^#[0-9a-fA-F]{6}$/.test(hex || '') ? hex.slice(1) : '38bdf8'; return { r: parseInt(h.slice(0, 2), 16), g: parseInt(h.slice(2, 4), 16), b: parseInt(h.slice(4, 6), 16) }; };
 const rgbToHex = (r, g, b) => '#' + [r, g, b].map(v => Math.max(0, Math.min(255, Math.round(Number(v) || 0))).toString(16).padStart(2, '0')).join('');
 function hsvToRgb(h, s, v) {
     const c = v * s, x = c * (1 - Math.abs(((h / 60) % 2) - 1)), m = v - c;
@@ -826,7 +1271,7 @@ function hsvToRgb(h, s, v) {
 }
 function rgbToHsv(r, g, b) {
     const rn = r / 255, gn = g / 255, bn = b / 255, max = Math.max(rn, gn, bn), min = Math.min(rn, gn, bn), d = max - min;
-    let h = d === 0 ? 0 : max === rn ? 60 * (((gn - bn) / d) % 6) : max === gn ? 60 * ((bn - rn) / d + 2) : 60 * ((rn - gn) / d + 4);
+    const h = d === 0 ? 0 : max === rn ? 60 * (((gn - bn) / d) % 6) : max === gn ? 60 * ((bn - rn) / d + 2) : 60 * ((rn - gn) / d + 4);
     return { h: h < 0 ? h + 360 : h, s: max === 0 ? 0 : d / max, v: max };
 }
 
@@ -837,11 +1282,11 @@ function mountRgbColorPicker(hostEl, initialHex, onChange) {
     hostEl.innerHTML = `
         <div class="brh-wheel-box">
             <div class="brh-wheel-top">
-                <canvas class="brh-color-wheel" width="176" height="176" aria-label="RGB Colour Wheel"></canvas>
+                <canvas class="brh-color-wheel" width="176" height="176"></canvas>
                 <div class="brh-wheel-side">
                     <div class="brh-color-swatch" style="background:${curHex};"></div>
-                    <input type="color" class="brh-color-input" value="${curHex}" aria-label="System colour picker" />
-                    <input type="text" class="brh-input brh-hex-input" value="${curHex}" maxlength="7" aria-label="Hex colour" />
+                    <input type="color" class="brh-color-input" value="${curHex}" />
+                    <input type="text" class="brh-input brh-hex-input" value="${curHex}" maxlength="7" />
                 </div>
             </div>
             <div class="brh-rgb-sliders">
@@ -863,8 +1308,7 @@ function mountRgbColorPicker(hostEl, initialHex, onChange) {
         for (let x = 0; x < sz; x++) {
             const dx = x - rad, dy = y - rad, dist = Math.hypot(dx, dy), i = (y * sz + x) * 4;
             if (dist <= rad - 2) {
-                let ang = Math.atan2(dy, dx) * 180 / Math.PI;
-                if (ang < 0) ang += 360;
+                let ang = Math.atan2(dy, dx) * 180 / Math.PI; if (ang < 0) ang += 360;
                 const rgb = hsvToRgb(ang, Math.min(1, dist / (rad - 2)), 1);
                 bmp.data[i] = rgb.r; bmp.data[i + 1] = rgb.g; bmp.data[i + 2] = rgb.b; bmp.data[i + 3] = 255;
             }
@@ -894,10 +1338,8 @@ function mountRgbColorPicker(hostEl, initialHex, onChange) {
 
     const pick = (cx, cy) => {
         const rect = canvas.getBoundingClientRect();
-        const dx = (cx - rect.left) * (sz / rect.width) - rad;
-        const dy = (cy - rect.top) * (sz / rect.height) - rad;
-        let ang = Math.atan2(dy, dx) * 180 / Math.PI;
-        if (ang < 0) ang += 360;
+        const dx = (cx - rect.left) * (sz / rect.width) - rad, dy = (cy - rect.top) * (sz / rect.height) - rad;
+        let ang = Math.atan2(dy, dx) * 180 / Math.PI; if (ang < 0) ang += 360;
         const curV = Math.max(0.4, rgbToHsv(...Object.values(hexToRgb(curHex))).v);
         const rgb = hsvToRgb(ang, Math.min(1, Math.hypot(dx, dy) / (rad - 2)), curV);
         sync(rgbToHex(rgb.r, rgb.g, rgb.b));
@@ -910,71 +1352,89 @@ function mountRgbColorPicker(hostEl, initialHex, onChange) {
     canvas.addEventListener('pointercancel', () => { drag = false; });
 
     native.addEventListener('input', () => sync(native.value));
-    hexIn.addEventListener('input', () => {
-        const c = hexIn.value.trim().startsWith('#') ? hexIn.value.trim() : '#' + hexIn.value.trim();
-        if (/^#[0-9a-fA-F]{6}$/.test(c)) sync(c, true);
-    });
-    const onRgb = () => sync(rgbToHex(rS.value, gS.value, bS.value));
-    [rS, gS, bS].forEach(el => el.addEventListener('input', onRgb));
+    hexIn.addEventListener('input', () => { const c = hexIn.value.trim().startsWith('#') ? hexIn.value.trim() : '#' + hexIn.value.trim(); if (/^#[0-9a-fA-F]{6}$/.test(c)) sync(c, true); });
+    [rS, gS, bS].forEach(el => el.addEventListener('input', () => sync(rgbToHex(rS.value, gS.value, bS.value))));
     hostEl.querySelectorAll('.brh-color-preset').forEach(b => b.addEventListener('click', () => sync(b.dataset.preset)));
-
     drawCursor(curHex);
     return { getHex: () => curHex };
 }
 
-// ============================================================================
-// 7. SHARED UI WIDGETS (ABILITY LIST EDITOR & PROGRESS TRACKER)
-// ============================================================================
+function renderAbilityTypeFilterStrip(activeType, dataAttr = 'data-ab-filter') {
+    return `<div class="brh-folder-strip" style="margin-bottom:10px;">${['All', ...ABILITY_TYPES].map(t => `<button type="button" class="brh-folder-chip brh-filter-chip ${activeType === t ? 'brh-chip-active' : ''}" ${dataAttr}="${t}">${t}</button>`).join('')}</div>`;
+}
 
-function mountAbilitiesEditor(hostEl, abilitiesArr, { showTypeAndPower = true, emptyText = 'No abilities added yet.' } = {}) {
+function mountAbilitiesEditor(hostEl, abilitiesArr, { fixedStage = null, showStageField = false, showPower = true, typeFilter = 'All' } = {}) {
     function draw() {
-        if (!abilitiesArr.length) {
-            hostEl.innerHTML = `<div class="brh-ability-empty">${escapeHtml(emptyText)}</div>`;
+        const indexed = abilitiesArr.map((ab, idx) => ({ ab, idx })).filter(({ ab }) => {
+            if (fixedStage && ab.stage !== fixedStage) return false;
+            if (typeFilter !== 'All' && ab.type !== typeFilter) return false;
+            return true;
+        });
+
+        if (!indexed.length) {
+            hostEl.innerHTML = `<div class="brh-ability-empty">No abilities${fixedStage ? ` for ${escapeHtml(fixedStage)}` : ''}${typeFilter !== 'All' ? ` (${escapeHtml(typeFilter)})` : ''}.</div>`;
             return;
         }
-        hostEl.innerHTML = abilitiesArr.map((ab, idx) => `
+
+        hostEl.innerHTML = indexed.map(({ ab, idx }) => `
             <div class="brh-ab-edit-card" data-idx="${idx}">
                 <div class="brh-nav-split" style="margin-bottom:8px;">
-                    <strong>Ability #${idx + 1}</strong>
+                    <span class="brh-mini-badge ${abilityTypeClass(ab.type)}">${escapeHtml(ab.type)}</span>
                     <button type="button" class="brh-btn brh-btn-danger brh-btn-sm" data-del="${idx}">Remove</button>
                 </div>
                 <input type="text" class="brh-input brh-ab-name" placeholder="Ability Name" value="${escapeHtml(ab.name)}" style="margin-bottom:8px;" />
-                ${showTypeAndPower ? `
+                <div class="brh-two-col" style="margin-bottom:8px;">
+                    <select class="brh-select brh-ab-type">${ABILITY_TYPES.map(t => `<option value="${t}" ${ab.type === t ? 'selected' : ''}>${t}</option>`).join('')}</select>
+                    ${showPower
+                        ? `<select class="brh-select brh-ab-pow">${POWER_LEVELS.map(p => `<option value="${p}" ${ab.powerLevel === p ? 'selected' : ''}>${p}</option>`).join('')}</select>`
+                        : `<input type="text" class="brh-input" value="${escapeHtml(ab.stage)}" disabled />`}
+                </div>
+                ${showStageField ? `
                     <div class="brh-two-col" style="margin-bottom:8px;">
-                        <select class="brh-select brh-ab-type">${ABILITY_TYPES.map(t => `<option value="${escapeHtml(t)}" ${ab.type === t ? 'selected' : ''}>${escapeHtml(t)}</option>`).join('')}</select>
-                        <select class="brh-select brh-ab-pow">${POWER_LEVELS.map(p => `<option value="${escapeHtml(p)}" ${ab.powerLevel === p ? 'selected' : ''}>${escapeHtml(p)}</option>`).join('')}</select>
+                        <select class="brh-select brh-ab-stage-sel"><option value="">Stage Preset...</option>${CAST_STAGE_PRESETS.map(st => `<option value="${escapeHtml(st)}" ${ab.stage === st ? 'selected' : ''}>${escapeHtml(st)}</option>`).join('')}</select>
+                        <input type="text" class="brh-input brh-ab-stage" placeholder="Stage (Base/Shikai/Bankai)" value="${escapeHtml(ab.stage)}" />
                     </div>
                 ` : ''}
-                <textarea class="brh-textarea brh-ab-works" rows="2" placeholder="How It Works (mechanics, limits, costs, cooldowns)" style="min-height:66px;margin-bottom:8px;">${escapeHtml(ab.howItWorks)}</textarea>
-                <textarea class="brh-textarea brh-ab-vis" rows="2" placeholder="Visual Description (colours, sounds, Reiatsu effects)" style="min-height:66px;">${escapeHtml(ab.visual)}</textarea>
+                <textarea class="brh-textarea brh-ab-works" rows="2" placeholder="How It Works (mechanics, limits, costs)" style="min-height:66px;margin-bottom:8px;">${escapeHtml(ab.howItWorks)}</textarea>
+                <textarea class="brh-textarea brh-ab-vis" rows="2" placeholder="Visual Description (colours, sounds, Reiatsu)" style="min-height:66px;">${escapeHtml(ab.visual)}</textarea>
             </div>
         `).join('');
 
         hostEl.querySelectorAll('.brh-ab-edit-card').forEach(card => {
             const idx = Number(card.dataset.idx);
             card.querySelector('.brh-ab-name').addEventListener('input', e => { abilitiesArr[idx].name = e.target.value; });
-            card.querySelector('.brh-ab-type')?.addEventListener('change', e => { abilitiesArr[idx].type = e.target.value; });
+            card.querySelector('.brh-ab-type').addEventListener('change', e => { abilitiesArr[idx].type = e.target.value; draw(); });
             card.querySelector('.brh-ab-pow')?.addEventListener('change', e => { abilitiesArr[idx].powerLevel = e.target.value; });
+            card.querySelector('.brh-ab-stage-sel')?.addEventListener('change', e => {
+                if (e.target.value) { abilitiesArr[idx].stage = e.target.value; card.querySelector('.brh-ab-stage').value = e.target.value; }
+            });
+            card.querySelector('.brh-ab-stage')?.addEventListener('input', e => { abilitiesArr[idx].stage = e.target.value; });
             card.querySelector('.brh-ab-works').addEventListener('input', e => { abilitiesArr[idx].howItWorks = e.target.value; });
             card.querySelector('.brh-ab-vis').addEventListener('input', e => { abilitiesArr[idx].visual = e.target.value; });
             card.querySelector('[data-del]').addEventListener('click', () => { abilitiesArr.splice(idx, 1); draw(); });
         });
     }
     draw();
-    return { add: () => { abilitiesArr.push({ name: '', type: 'Technique', howItWorks: '', visual: '', powerLevel: 'Moderate' }); draw(); } };
+    return {
+        add: () => {
+            abilitiesArr.push({ name: '', type: typeFilter === 'All' ? 'Special' : typeFilter, stage: fixedStage || 'Base', howItWorks: '', visual: '', powerLevel: 'Moderate' });
+            draw();
+        },
+        setFilter: f => { typeFilter = f; draw(); },
+    };
 }
 
 function mountStageTracker(hostEl, { stages, stageIndex, stagePercent, gradient, sliderLabel, onUpdate }) {
     const maxIdx = Math.max(0, stages.length - 1);
     const idx = Math.max(0, Math.min(stageIndex || 0, maxIdx));
     const pct = Math.max(0, Math.min(100, Math.round(stagePercent || 0)));
-    const calcOverall = (i, p) => maxIdx === 0 ? p : Math.min(100, Math.round(((i + p / 100) / stages.length) * 100));
-    const overall = calcOverall(idx, pct);
+    const calcOv = (i, p) => maxIdx === 0 ? p : Math.min(100, Math.round(((i + p / 100) / stages.length) * 100));
+    const ov = calcOv(idx, pct);
 
     hostEl.innerHTML = `
         <div class="brh-prog-bar-wrap">
-            <div class="brh-bar-track brh-bar-lg"><div class="brh-bar-fill brh-tr-fill" style="width:${overall}%;background:${gradient};"></div></div>
-            <div class="brh-prog-meta"><span>Stage ${idx + 1}/${stages.length}: ${escapeHtml(stages[idx])}</span><span class="brh-tr-overall">${overall}% Overall</span></div>
+            <div class="brh-bar-track brh-bar-lg"><div class="brh-bar-fill brh-tr-fill" style="width:${ov}%;background:${gradient};"></div></div>
+            <div class="brh-prog-meta"><span>Stage ${idx + 1}/${stages.length}: ${escapeHtml(stages[idx])}</span><span class="brh-tr-ov">${ov}% Overall</span></div>
         </div>
         <div class="brh-stage-list">
             ${stages.map((lbl, i) => `<button type="button" class="brh-stage-chip ${i < idx ? 'brh-stage-done' : i === idx ? 'brh-stage-current' : ''}" data-st="${i}"><span class="brh-stage-num">${i + 1}</span><span>${escapeHtml(lbl)}</span></button>`).join('')}
@@ -988,45 +1448,28 @@ function mountStageTracker(hostEl, { stages, stageIndex, stagePercent, gradient,
             </div>
         </div>
     `;
-
     hostEl.querySelectorAll('[data-st]').forEach(b => b.addEventListener('click', () => onUpdate(Number(b.dataset.st), pct, true)));
-    const slider = hostEl.querySelector('.brh-tr-slider');
-    slider.addEventListener('input', () => {
-        const nextP = Number(slider.value || 0);
-        hostEl.querySelector('.brh-tr-pct').textContent = `${nextP}%`;
-        const ov = calcOverall(idx, nextP);
-        hostEl.querySelector('.brh-tr-fill').style.width = `${ov}%`;
-        hostEl.querySelector('.brh-tr-overall').textContent = `${ov}% Overall`;
-        onUpdate(idx, nextP, false);
+    const sl = hostEl.querySelector('.brh-tr-slider');
+    sl.addEventListener('input', () => {
+        const np = Number(sl.value || 0), nov = calcOv(idx, np);
+        hostEl.querySelector('.brh-tr-pct').textContent = `${np}%`;
+        hostEl.querySelector('.brh-tr-fill').style.width = `${nov}%`;
+        hostEl.querySelector('.brh-tr-ov').textContent = `${nov}% Overall`;
+        onUpdate(idx, np, false);
     });
-    slider.addEventListener('change', () => onUpdate(idx, Number(slider.value || 0), true));
+    sl.addEventListener('change', () => onUpdate(idx, Number(sl.value || 0), true));
     hostEl.querySelector('.brh-tr-prev').addEventListener('click', () => { if (idx > 0) onUpdate(idx - 1, pct, true); });
     hostEl.querySelector('.brh-tr-next').addEventListener('click', () => { if (idx < maxIdx) onUpdate(idx + 1, pct, true); });
 }
 
 // ============================================================================
-// 8. SVG MAPS & INNER WORLD SCENERY
+// 8. SVG MAPS, INNER WORLD SCENERY & ENTRY POINTS
 // ============================================================================
 
 function renderWorldOverviewSvg(curLoc) {
     const links = [['royal_realm', 'seireitei'], ['seireitei', 'rukongai'], ['seireitei', 'human_world'], ['human_world', 'hueco_mundo'], ['human_world', 'hell'], ['seireitei', 'hell']];
     const byId = Object.fromEntries(REALMS.map(r => [r.id, r]));
-    return `<svg class="brh-map-svg" viewBox="0 0 360 305" xmlns="http://www.w3.org/2000/svg">
-        <defs><radialGradient id="brhWbg" cx="50%" cy="45%" r="60%"><stop offset="0%" stop-color="#1e293b"/><stop offset="100%" stop-color="#090d16"/></radialGradient></defs>
-        <rect width="360" height="305" rx="14" fill="url(#brhWbg)"/>
-        <circle cx="180" cy="155" r="126" fill="none" stroke="#1e293b"/><circle cx="180" cy="155" r="78" fill="none" stroke="#1e293b"/>
-        ${links.map(([a, b]) => `<line x1="${byId[a].worldNode.x}" y1="${byId[a].worldNode.y}" x2="${byId[b].worldNode.x}" y2="${byId[b].worldNode.y}" stroke="#334155" stroke-width="2" stroke-dasharray="5 5"/>`).join('')}
-        ${REALMS.map(r => {
-            const cur = curLoc?.realmId === r.id;
-            return `<g class="brh-svg-node" data-realm-id="${r.id}" role="button" tabindex="0">
-                <circle cx="${r.worldNode.x}" cy="${r.worldNode.y}" r="26" fill="transparent"/>
-                ${cur ? `<circle cx="${r.worldNode.x}" cy="${r.worldNode.y}" r="21" fill="none" stroke="${r.accent}" stroke-width="2" opacity="0.65"/>` : ''}
-                <circle cx="${r.worldNode.x}" cy="${r.worldNode.y}" r="15" fill="#111827" stroke="${r.accent}" stroke-width="${cur ? 3 : 2}"/>
-                <circle cx="${r.worldNode.x}" cy="${r.worldNode.y}" r="5" fill="${r.accent}"/>
-                <text x="${r.worldNode.x}" y="${r.worldNode.y + 30}" text-anchor="middle" fill="#e2e8f0" font-size="11" font-weight="600">${escapeHtml(r.name.replace(/\s*\(.*\)/, ''))}</text>
-            </g>`;
-        }).join('')}
-    </svg>`;
+    return `<svg class="brh-map-svg" viewBox="0 0 360 305" xmlns="http://www.w3.org/2000/svg"><defs><radialGradient id="brhWbg" cx="50%" cy="45%" r="60%"><stop offset="0%" stop-color="#1e293b"/><stop offset="100%" stop-color="#090d16"/></radialGradient></defs><rect width="360" height="305" rx="14" fill="url(#brhWbg)"/><circle cx="180" cy="155" r="126" fill="none" stroke="#1e293b"/><circle cx="180" cy="155" r="78" fill="none" stroke="#1e293b"/>${links.map(([a, b]) => `<line x1="${byId[a].worldNode.x}" y1="${byId[a].worldNode.y}" x2="${byId[b].worldNode.x}" y2="${byId[b].worldNode.y}" stroke="#334155" stroke-width="2" stroke-dasharray="5 5"/>`).join('')}${REALMS.map(r => { const cur = curLoc?.realmId === r.id; return `<g class="brh-svg-node" data-realm-id="${r.id}" role="button" tabindex="0"><circle cx="${r.worldNode.x}" cy="${r.worldNode.y}" r="26" fill="transparent"/>${cur ? `<circle cx="${r.worldNode.x}" cy="${r.worldNode.y}" r="21" fill="none" stroke="${r.accent}" stroke-width="2" opacity="0.65"/>` : ''}<circle cx="${r.worldNode.x}" cy="${r.worldNode.y}" r="15" fill="#111827" stroke="${r.accent}" stroke-width="${cur ? 3 : 2}"/><circle cx="${r.worldNode.x}" cy="${r.worldNode.y}" r="5" fill="${r.accent}"/><text x="${r.worldNode.x}" y="${r.worldNode.y + 30}" text-anchor="middle" fill="#e2e8f0" font-size="11" font-weight="600">${escapeHtml(r.name.replace(/\s*\(.*\)/, ''))}</text></g>`; }).join('')}</svg>`;
 }
 
 function renderRealmMapSvg(realm, selId, curLoc) {
@@ -1038,19 +1481,7 @@ function renderRealmMapSvg(realm, selId, curLoc) {
         hell: '<polygon points="180,58 310,108 278,286 82,286 50,108" fill="#1c0d10" stroke="#7f1d1d" stroke-width="2"/><line x1="60" y1="132" x2="300" y2="132" stroke="#450a0a"/><line x1="72" y1="196" x2="288" y2="196" stroke="#450a0a"/>',
         human_world: '<rect x="24" y="42" width="312" height="252" rx="12" fill="#0d1814" stroke="#14532d"/><path d="M24,225 Q130,185 205,205 T336,162" fill="none" stroke="#1d4ed8" stroke-width="14" opacity="0.55"/>',
     }[realm.mapStyle] || '';
-
-    return `<svg class="brh-map-svg" viewBox="0 0 360 315" xmlns="http://www.w3.org/2000/svg">
-        <rect width="360" height="315" rx="14" fill="#090d16"/>${bg}
-        ${realm.locations.map((l, i) => {
-            const sel = selId === l.id, cur = curLoc?.realmId === realm.id && curLoc?.locationId === l.id;
-            return `<g class="brh-svg-node" data-loc-id="${l.id}" role="button" tabindex="0">
-                <circle cx="${l.x}" cy="${l.y}" r="22" fill="transparent"/>
-                ${(sel || cur) ? `<circle cx="${l.x}" cy="${l.y}" r="16" fill="none" stroke="${cur ? '#22c55e' : realm.accent}" stroke-width="2"/>` : ''}
-                <circle cx="${l.x}" cy="${l.y}" r="11" fill="${sel ? realm.accent : '#0f172a'}" stroke="${cur ? '#22c55e' : realm.accent}" stroke-width="2"/>
-                <text x="${l.x}" y="${l.y + 4}" text-anchor="middle" fill="${sel ? '#090d16' : '#f8fafc'}" font-size="10" font-weight="700">${i + 1}</text>
-            </g>`;
-        }).join('')}
-    </svg>`;
+    return `<svg class="brh-map-svg" viewBox="0 0 360 315" xmlns="http://www.w3.org/2000/svg"><rect width="360" height="315" rx="14" fill="#090d16"/>${bg}${realm.locations.map((l, i) => { const sel = selId === l.id, cur = curLoc?.realmId === realm.id && curLoc?.locationId === l.id; return `<g class="brh-svg-node" data-loc-id="${l.id}" role="button" tabindex="0"><circle cx="${l.x}" cy="${l.y}" r="22" fill="transparent"/>${(sel || cur) ? `<circle cx="${l.x}" cy="${l.y}" r="16" fill="none" stroke="${cur ? '#22c55e' : realm.accent}" stroke-width="2"/>` : ''}<circle cx="${l.x}" cy="${l.y}" r="11" fill="${sel ? realm.accent : '#0f172a'}" stroke="${cur ? '#22c55e' : realm.accent}" stroke-width="2"/><text x="${l.x}" y="${l.y + 4}" text-anchor="middle" fill="${sel ? '#090d16' : '#f8fafc'}" font-size="10" font-weight="700">${i + 1}</text></g>`; }).join('')}</svg>`;
 }
 
 function renderInnerWorldSvg(id) {
@@ -1067,10 +1498,6 @@ function renderInnerWorldSvg(id) {
     return `<svg class="brh-iw-svg" viewBox="0 0 400 600" preserveAspectRatio="xMidYMid slice" aria-hidden="true">${shapes[id] || shapes.temple}</svg>`;
 }
 
-// ============================================================================
-// 9. ENTRY POINTS (FAB, #extensions_settings2 DRAWER, #leftSendForm BUTTON)
-// ============================================================================
-
 const BLADE_SVG = `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M14.5 17.5L3 6V3h3l11.5 11.5"/><path d="M13 19l6-6"/><path d="M16 16l4 4"/><path d="M19 21l2-2"/></svg>`;
 
 function mountExtensionsDrawer() {
@@ -1081,16 +1508,7 @@ function mountExtensionsDrawer() {
         const div = document.createElement('div');
         div.id = 'brh-ext-drawer';
         div.className = 'inline-drawer';
-        div.innerHTML = `
-            <div class="inline-drawer-toggle inline-drawer-header">
-                <b>Bleach RPG Hub</b>
-                <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
-            </div>
-            <div class="inline-drawer-content">
-                <p style="margin:6px 0 10px;opacity:0.85;font-size:0.9em;">Stats, Bleach realms, Cast profiles, Zanpakutō Spirit &amp; Inner World.</p>
-                <button type="button" id="brh-drawer-open-btn" class="menu_button brh-drawer-btn">Open Bleach Hub</button>
-            </div>
-        `;
+        div.innerHTML = `<div class="inline-drawer-toggle inline-drawer-header"><b>Bleach RPG Hub</b><div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div></div><div class="inline-drawer-content"><p style="margin:6px 0 10px;opacity:0.85;font-size:0.9em;">Stats, Bleach realms, Cast, Story Scanner, Spirit &amp; Inner World.</p><button type="button" id="brh-drawer-open-btn" class="menu_button brh-drawer-btn">Open Bleach Hub</button></div>`;
         host.appendChild(div);
         div.querySelector('#brh-drawer-open-btn').addEventListener('click', () => openOverlay());
         return true;
@@ -1120,10 +1538,7 @@ function mountLeftSendFormButton() {
 function ensureOverlayMounted() {
     if (!document.getElementById('brh-fab')) {
         const fab = document.createElement('button');
-        fab.id = 'brh-fab';
-        fab.type = 'button';
-        fab.setAttribute('aria-label', 'Open Bleach RPG Hub');
-        fab.innerHTML = BLADE_SVG;
+        fab.id = 'brh-fab'; fab.type = 'button'; fab.setAttribute('aria-label', 'Open Bleach RPG Hub'); fab.innerHTML = BLADE_SVG;
         fab.addEventListener('click', () => openOverlay());
         document.body.appendChild(fab);
     }
@@ -1132,14 +1547,10 @@ function ensureOverlayMounted() {
 
     if (!document.getElementById('brh-overlay')) {
         const ov = document.createElement('div');
-        ov.id = 'brh-overlay';
-        ov.className = 'brh-hidden';
+        ov.id = 'brh-overlay'; ov.className = 'brh-hidden';
         ov.innerHTML = `
             <header class="brh-header" id="brh-main-header">
-                <div class="brh-header-title-wrap">
-                    <span class="brh-badge-dot"></span>
-                    <div><h2 class="brh-title">Bleach RPG Hub</h2><div class="brh-subtitle" id="brh-header-sub">Soul Society</div></div>
-                </div>
+                <div class="brh-header-title-wrap"><span class="brh-badge-dot"></span><div><h2 class="brh-title">Bleach RPG Hub</h2><div class="brh-subtitle" id="brh-header-sub">Soul Society</div></div></div>
                 <button type="button" class="brh-icon-btn" id="brh-close-btn" aria-label="Close">✕</button>
             </header>
             <main class="brh-body" id="brh-body"></main>
@@ -1200,46 +1611,77 @@ function renderActiveTab() {
 }
 
 // ============================================================================
-// 10. TAB 1: SYSTEM
+// 9. TAB 1: SYSTEM (SCANNER, FOOTER TOGGLE, STORY LOG, STATS, RULES)
 // ============================================================================
 
 function renderSystemTab(container) {
     const s = getSettings();
+    const hasUndo = Boolean(s.lastRelUndo?.changes?.length);
+    const recentEvents = (s.storyLog.entries || []).slice(-5).reverse();
+
     container.innerHTML = `
         <section class="brh-section">
-            <h3 class="brh-section-title">AI Context Options</h3>
-            <label class="brh-toggle-card">
-                <div class="brh-toggle-text">
-                    <strong>Auto-Inject Present Cast Profiles</strong>
-                    <span>Before each generation, inject rank, race, abilities &amp; relationship for cast characters present in recent chat or draft input.</span>
+            <h3 class="brh-section-title">Message Scanner &amp; Context</h3>
+            <div class="brh-stack">
+                <label class="brh-toggle-card">
+                    <div class="brh-toggle-text"><strong>Auto-Scan AI Messages</strong><span>Tracks scene cast, relationship shifts (±15 max), and story memory. Note: costs 1 extra API call per scan.</span></div>
+                    <input type="checkbox" id="brh-scan-en" class="brh-switch" ${s.scanner.enabled ? 'checked' : ''} />
+                </label>
+                <div class="brh-card-group" style="margin:0;">
+                    <div class="brh-two-col">
+                        <label class="brh-field" style="margin:0;"><span>Scan Frequency</span>
+                            <select id="brh-scan-mode" class="brh-select">
+                                <option value="every" ${s.scanner.mode === 'every' ? 'selected' : ''}>Every AI message</option>
+                                <option value="everyN" ${s.scanner.mode === 'everyN' ? 'selected' : ''}>Every N messages</option>
+                                <option value="manual" ${s.scanner.mode === 'manual' ? 'selected' : ''}>Manual only</option>
+                            </select>
+                        </label>
+                        <label class="brh-field ${s.scanner.mode === 'everyN' ? '' : 'brh-hidden'}" id="brh-scan-n-wrap" style="margin:0;"><span>Every N</span>
+                            <input type="number" id="brh-scan-n" class="brh-input" min="1" max="20" value="${s.scanner.everyN}" />
+                        </label>
+                    </div>
+                    <div class="brh-btn-row">
+                        <button type="button" id="brh-scan-now" class="brh-btn brh-btn-primary brh-btn-sm" ${uiState.messageScanBusy ? 'disabled' : ''}>${uiState.messageScanBusy ? 'Scanning...' : 'Scan Latest Now'}</button>
+                        <button type="button" id="brh-rel-undo" class="brh-btn brh-btn-secondary brh-btn-sm" ${hasUndo ? '' : 'disabled'}>Undo Last Rel Change</button>
+                    </div>
                 </div>
-                <input type="checkbox" id="brh-auto-cast" class="brh-switch" ${s.autoInjectCast ? 'checked' : ''} />
-            </label>
+                <label class="brh-toggle-card">
+                    <div class="brh-toggle-text"><strong>Show Scene Footer on AI Messages</strong><span>Displays tiny avatar, name, and relationship chips under each AI reply.</span></div>
+                    <input type="checkbox" id="brh-show-footer" class="brh-switch" ${s.showSceneFooter ? 'checked' : ''} />
+                </label>
+                <label class="brh-toggle-card">
+                    <div class="brh-toggle-text"><strong>Auto-Inject Present Cast Profiles</strong><span>Injects rank, race, abilities &amp; relationship only for cast members in recent chat/draft.</span></div>
+                    <input type="checkbox" id="brh-auto-cast" class="brh-switch" ${s.autoInjectCast ? 'checked' : ''} />
+                </label>
+            </div>
         </section>
+
+        <section class="brh-section">
+            <div class="brh-nav-split" style="margin-bottom:6px;">
+                <h3 class="brh-section-title" style="margin:0;">Story Memory (${s.storyLog.entries.length}/${STORY_LOG_LIMIT})</h3>
+                ${(s.storyLog.entries.length || s.storyLog.compressedSummary) ? '<button type="button" id="brh-clear-story" class="brh-btn brh-btn-danger brh-btn-sm">Clear Log</button>' : ''}
+            </div>
+            <div class="brh-card-group" style="margin-bottom:0;">
+                ${s.storyLog.compressedSummary ? `<p class="brh-hint" style="margin-bottom:8px;"><strong>Earlier Arc:</strong> ${escapeHtml(s.storyLog.compressedSummary)}</p>` : ''}
+                ${recentEvents.length
+                    ? `<ul class="brh-story-list">${recentEvents.map(e => `<li>${escapeHtml(e.text)}</li>`).join('')}</ul>`
+                    : '<div class="brh-hint" style="margin:0;">No story events recorded yet. Scan a message or chat with auto-scan enabled.</div>'}
+            </div>
+        </section>
+
         <section class="brh-section">
             <h3 class="brh-section-title">Combat &amp; Spiritual Stats</h3>
             <div class="brh-stack">
                 ${STAT_DEFS.map(d => {
                     const v = s.stats[d.key] ?? 0;
-                    return `<div class="brh-stat-card">
-                        <div class="brh-stat-top">
-                            <span class="brh-stat-label">${escapeHtml(d.label)}</span>
-                            <div class="brh-stepper">
-                                <button type="button" class="brh-step-btn" data-st="${escapeHtml(d.key)}" data-d="-5">-5</button>
-                                <button type="button" class="brh-step-btn" data-st="${escapeHtml(d.key)}" data-d="-1">−</button>
-                                <input type="number" inputmode="numeric" class="brh-stat-input" data-in="${escapeHtml(d.key)}" value="${v}" min="0" max="999"/>
-                                <button type="button" class="brh-step-btn" data-st="${escapeHtml(d.key)}" data-d="1">+</button>
-                                <button type="button" class="brh-step-btn" data-st="${escapeHtml(d.key)}" data-d="5">+5</button>
-                            </div>
-                        </div>
-                        <div class="brh-bar-track"><div class="brh-bar-fill" data-bar="${escapeHtml(d.key)}" style="width:${Math.min(100, v)}%;background:${d.color};"></div></div>
-                    </div>`;
+                    return `<div class="brh-stat-card" style="margin:0;"><div class="brh-stat-top"><span class="brh-stat-label">${escapeHtml(d.label)}</span><div class="brh-stepper"><button type="button" class="brh-step-btn" data-st="${escapeHtml(d.key)}" data-d="-5">-5</button><button type="button" class="brh-step-btn" data-st="${escapeHtml(d.key)}" data-d="-1">−</button><input type="number" inputmode="numeric" class="brh-stat-input" data-in="${escapeHtml(d.key)}" value="${v}" min="0" max="999"/><button type="button" class="brh-step-btn" data-st="${escapeHtml(d.key)}" data-d="1">+</button><button type="button" class="brh-step-btn" data-st="${escapeHtml(d.key)}" data-d="5">+5</button></div></div><div class="brh-bar-track"><div class="brh-bar-fill" data-bar="${escapeHtml(d.key)}" style="width:${Math.min(100, v)}%;background:${d.color};"></div></div></div>`;
                 }).join('')}
             </div>
         </section>
+
         <section class="brh-section">
             <h3 class="brh-section-title">World Rules</h3>
-            <textarea id="brh-world-rules" class="brh-textarea" rows="6">${escapeHtml(s.worldRules)}</textarea>
+            <textarea id="brh-world-rules" class="brh-textarea" rows="5">${escapeHtml(s.worldRules)}</textarea>
         </section>
         <button type="button" id="brh-save-sys" class="brh-btn brh-btn-primary brh-btn-full">Save &amp; Sync to AI Context</button>
     `;
@@ -1251,24 +1693,35 @@ function renderSystemTab(container) {
         const bar = container.querySelector(`[data-bar="${CSS.escape(k)}"]`); if (bar) bar.style.width = `${Math.min(100, c)}%`;
     };
 
-    container.querySelector('#brh-auto-cast').addEventListener('change', e => {
-        s.autoInjectCast = e.target.checked;
+    container.querySelector('#brh-scan-en').addEventListener('change', e => { s.scanner.enabled = e.target.checked; saveSettings(); notify('info', s.scanner.enabled ? 'Auto-scan ON.' : 'Auto-scan OFF.'); });
+    container.querySelector('#brh-scan-mode').addEventListener('change', e => {
+        s.scanner.mode = e.target.value;
+        container.querySelector('#brh-scan-n-wrap').classList.toggle('brh-hidden', s.scanner.mode !== 'everyN');
         saveSettings();
-        notify('info', s.autoInjectCast ? 'Present-cast injection ON.' : 'Present-cast injection OFF.');
+    });
+    container.querySelector('#brh-scan-n').addEventListener('change', e => { s.scanner.everyN = Math.max(1, Math.min(20, Number(e.target.value || 2))); saveSettings(); });
+    container.querySelector('#brh-scan-now').addEventListener('click', () => { renderActiveTab(); void runMessageScan(null, { manual: true }); });
+    container.querySelector('#brh-rel-undo').addEventListener('click', undoLastRelationshipChange);
+    container.querySelector('#brh-show-footer').addEventListener('change', e => { s.showSceneFooter = e.target.checked; saveSettings(); renderAllSceneFooters(); });
+    container.querySelector('#brh-auto-cast').addEventListener('change', e => { s.autoInjectCast = e.target.checked; saveSettings(); });
+    container.querySelector('#brh-clear-story')?.addEventListener('click', () => {
+        s.storyLog = { compressedSummary: '', entries: [] };
+        saveSettings();
+        notify('info', 'Story log cleared.');
+        renderActiveTab();
     });
     container.querySelectorAll('.brh-step-btn').forEach(b => b.addEventListener('click', () => setStat(b.dataset.st, (s.stats[b.dataset.st] || 0) + Number(b.dataset.d))));
     container.querySelectorAll('.brh-stat-input').forEach(i => i.addEventListener('change', () => setStat(i.dataset.in, i.value)));
     container.querySelector('#brh-save-sys').addEventListener('click', () => {
         container.querySelectorAll('.brh-stat-input').forEach(i => setStat(i.dataset.in, i.value));
         s.worldRules = container.querySelector('#brh-world-rules').value;
-        s.autoInjectCast = container.querySelector('#brh-auto-cast').checked;
         saveSettings();
-        notify('success', 'System stats & World Rules synced to AI.');
+        notify('success', 'System settings synced to AI.');
     });
 }
 
 // ============================================================================
-// 11. TAB 2: WORLD
+// 10. TAB 2: WORLD
 // ============================================================================
 
 async function performTravel(realm, loc) {
@@ -1315,7 +1768,7 @@ function renderWorldTab(container) {
 }
 
 // ============================================================================
-// 12. TAB 3: CAST (SEARCH, FOLDERS, RGB WHEEL, RANK/RACE, ABILITIES, RELATION)
+// 11. TAB 3: CAST (SEARCH, FOLDERS, RGB WHEEL, LOCK REL, STAGE+TYPE ABILITIES)
 // ============================================================================
 
 const renderAvatarImg = (name, avatar, color, cls = '') =>
@@ -1386,26 +1839,15 @@ function renderCastCardsHtml(s) {
     });
 
     if (!filtered.length) return `<div class="brh-empty-box">${s.cast.length ? 'No characters match your filter.' : 'No cast yet. Scan a Lorebook or tap + Add Character.'}</div>`;
-
     return filtered.map(m => {
         const rel = getMemberRel(m);
         const meta = [getMemberRace(m), m.rank || null, folderMap[m.folderId] ? `📁 ${folderMap[m.folderId]}` : null, `${m.abilities.length} abilities`].filter(Boolean).join(' · ');
-        return `<div class="brh-cast-row">
-            <button type="button" class="brh-cast-main" data-open-c="${m.id}">
-                ${renderAvatarImg(m.name, m.avatar, m.color)}
-                <div class="brh-cast-info">
-                    <strong style="color:${escapeHtml(m.color)};">${escapeHtml(m.name)}</strong>
-                    <span>${escapeHtml(meta)}</span>
-                    <span class="brh-cast-rel-mini">${escapeHtml(rel.label)} (${rel.intensity}/100)</span>
-                </div>
-            </button>
-            <button type="button" class="brh-btn brh-btn-secondary brh-btn-sm" data-edit-c="${m.id}">Edit</button>
-        </div>`;
+        return `<div class="brh-cast-row"><button type="button" class="brh-cast-main" data-open-c="${m.id}">${renderAvatarImg(m.name, m.avatar, m.color)}<div class="brh-cast-info"><strong style="color:${escapeHtml(m.color)};">${escapeHtml(m.name)}</strong><span>${escapeHtml(meta)}</span><span class="brh-cast-rel-mini">${escapeHtml(rel.label)} (${rel.intensity}/100)${rel.locked ? ' 🔒' : ''}</span></div></button><button type="button" class="brh-btn brh-btn-secondary brh-btn-sm" data-edit-c="${m.id}">Edit</button></div>`;
     }).join('');
 }
 
 function bindCastCards(host) {
-    host.querySelectorAll('[data-open-c]').forEach(b => b.addEventListener('click', () => { uiState.castView.mode = 'profile'; uiState.castView.selectedId = b.dataset.openC; renderActiveTab(); }));
+    host.querySelectorAll('[data-open-c]').forEach(b => b.addEventListener('click', () => { uiState.castView.mode = 'profile'; uiState.castView.selectedId = b.dataset.openC; uiState.castView.abilityTypeFilter = 'All'; renderActiveTab(); }));
     host.querySelectorAll('[data-edit-c]').forEach(b => b.addEventListener('click', () => { uiState.castView.mode = 'edit'; uiState.castView.selectedId = b.dataset.editC; uiState.castView.deleteArmedId = null; renderActiveTab(); }));
 }
 
@@ -1419,6 +1861,9 @@ function renderCastTab(container) {
         if (!m) { uiState.castView.mode = 'list'; return renderCastTab(container); }
         const rel = getMemberRel(m);
         const fName = s.castFolders.find(f => f.id === m.folderId)?.name || '';
+        const filter = uiState.castView.abilityTypeFilter || 'All';
+        const visibleAbs = m.abilities.filter(a => filter === 'All' || a.type === filter);
+
         container.innerHTML = `
             <div class="brh-nav-row brh-nav-split">
                 <button type="button" class="brh-btn brh-btn-ghost" id="brh-cb">← Back</button>
@@ -1435,21 +1880,23 @@ function renderCastTab(container) {
                 <p class="brh-profile-desc">${escapeHtml(m.description || 'No personality/bio notes yet.')}</p>
             </div>
             <div class="brh-rel-card">
-                <div class="brh-rel-top"><span>With ${escapeHtml(userName)}</span><strong>${escapeHtml(rel.label)} (${rel.intensity}/100)</strong></div>
+                <div class="brh-rel-top"><span>With ${escapeHtml(userName)} ${rel.locked ? '🔒 Locked' : ''}</span><strong>${escapeHtml(rel.label)} (${rel.intensity}/100)</strong></div>
                 <div class="brh-bar-track"><div class="brh-bar-fill" style="width:${rel.intensity}%;background:${escapeHtml(m.color)};"></div></div>
                 ${rel.notes ? `<p class="brh-rel-notes">${escapeHtml(rel.notes)}</p>` : ''}
             </div>
             <h4 class="brh-subsection-title">Abilities (${m.abilities.length})</h4>
+            ${renderAbilityTypeFilterStrip(filter, 'data-cp-filt')}
             <div class="brh-stack">
-                ${m.abilities.length ? m.abilities.map(a => `<div class="brh-ability-card">
-                    <div class="brh-ability-head"><strong>${escapeHtml(a.name)}</strong><div class="brh-ability-badges"><span class="brh-mini-badge">${escapeHtml(a.type)}</span><span class="brh-mini-badge brh-mini-badge-gold">${escapeHtml(a.powerLevel)}</span></div></div>
+                ${visibleAbs.length ? visibleAbs.map(a => `<div class="brh-ability-card">
+                    <div class="brh-ability-head"><strong>${escapeHtml(a.name)}</strong><div class="brh-ability-badges"><span class="brh-mini-badge ${abilityTypeClass(a.type)}">${escapeHtml(a.type)}</span><span class="brh-mini-badge">${escapeHtml(a.stage)}</span><span class="brh-mini-badge brh-mini-badge-gold">${escapeHtml(a.powerLevel)}</span></div></div>
                     ${a.howItWorks ? `<p class="brh-ability-detail"><strong>How It Works:</strong> ${escapeHtml(a.howItWorks)}</p>` : ''}
                     ${a.visual ? `<p class="brh-ability-detail"><strong>Visual:</strong> ${escapeHtml(a.visual)}</p>` : ''}
-                </div>`).join('') : '<div class="brh-ability-empty">No abilities recorded yet.</div>'}
+                </div>`).join('') : '<div class="brh-ability-empty">No abilities match this filter.</div>'}
             </div>
         `;
         container.querySelector('#brh-cb').addEventListener('click', () => { uiState.castView.mode = 'list'; renderActiveTab(); });
         container.querySelector('#brh-ce').addEventListener('click', () => { uiState.castView.mode = 'edit'; uiState.castView.deleteArmedId = null; renderActiveTab(); });
+        container.querySelectorAll('[data-cp-filt]').forEach(b => b.addEventListener('click', () => { uiState.castView.abilityTypeFilter = b.dataset.cpFilt; renderActiveTab(); }));
         return;
     }
 
@@ -1457,7 +1904,7 @@ function renderCastTab(container) {
     if (uiState.castView.mode === 'edit') {
         const m = s.cast.find(c => c.id === uiState.castView.selectedId);
         if (!m) { uiState.castView.mode = 'list'; return renderCastTab(container); }
-        const rel = m.relationship || { type: 'Stranger', customType: '', intensity: 20, notes: '' };
+        const rel = m.relationship || { type: 'Stranger', customType: '', intensity: 20, notes: '', locked: false };
         const rankSel = !m.rank ? '' : (CAST_RANKS.includes(m.rank) ? m.rank : 'Custom');
         const workingAbs = cloneDeep(m.abilities || []);
         let pendingAvatar = m.avatar || '';
@@ -1481,18 +1928,22 @@ function renderCastTab(container) {
                     <label class="brh-field"><span>Folder</span><select id="brh-efolder" class="brh-select"><option value="">Unfiled</option>${s.castFolders.map(f => `<option value="${escapeHtml(f.id)}" ${m.folderId === f.id ? 'selected' : ''}>${escapeHtml(f.name)}</option>`).join('')}</select></label>
                 </div>
                 <label class="brh-field ${m.race === 'Other' ? '' : 'brh-hidden'}" id="brh-ecrace-w"><span>Custom Race</span><input type="text" id="brh-ecrace" class="brh-input" value="${escapeHtml(m.customRace || '')}"/></label>
-                <label class="brh-field"><span>Rank</span><select id="brh-erank-s" class="brh-select"><option value="">— Select —</option>${CAST_RANKS.map(r => `<option value="${escapeHtml(r)}" ${rankSel === r ? 'selected' : ''}>${escapeHtml(r)}</option>`).join('')}</select><input type="text" id="brh-erank" class="brh-input" value="${escapeHtml(m.rank || '')}" placeholder="Editable rank (e.g. Espada #4, 6th Div Captain)"/></label>
+                <label class="brh-field"><span>Rank</span><select id="brh-erank-s" class="brh-select"><option value="">— Select —</option>${CAST_RANKS.map(r => `<option value="${escapeHtml(r)}" ${rankSel === r ? 'selected' : ''}>${escapeHtml(r)}</option>`).join('')}</select><input type="text" id="brh-erank" class="brh-input" value="${escapeHtml(m.rank || '')}" placeholder="e.g. 6th Div Captain, Espada #4"/></label>
                 <div class="brh-field"><span>Chat Colour (RGB Wheel)</span><div id="brh-ewheel"></div></div>
                 <label class="brh-field"><span>Personality &amp; Notes</span><textarea id="brh-edesc" class="brh-textarea" rows="3">${escapeHtml(m.description)}</textarea></label>
                 <div class="brh-card-group">
                     <h4 class="brh-subsection-title" style="margin-top:0;">Relationship with ${escapeHtml(userName)}</h4>
+                    <label class="brh-toggle-card" style="margin-bottom:12px;">
+                        <div class="brh-toggle-text"><strong>Lock Relationship</strong><span>Prevents auto-scan from modifying this character's relationship.</span></div>
+                        <input type="checkbox" id="brh-erel-lock" class="brh-switch" ${rel.locked ? 'checked' : ''} />
+                    </label>
                     <label class="brh-field"><span>Type</span><select id="brh-erel-t" class="brh-select">${RELATIONSHIPS.map(r => `<option value="${escapeHtml(r)}" ${rel.type === r ? 'selected' : ''}>${escapeHtml(r)}</option>`).join('')}</select></label>
                     <label class="brh-field ${rel.type === 'Custom' ? '' : 'brh-hidden'}" id="brh-erel-cw"><span>Custom Relationship</span><input type="text" id="brh-erel-c" class="brh-input" value="${escapeHtml(rel.customType || '')}"/></label>
                     <div class="brh-field"><div class="brh-slider-top"><span>Intensity</span><strong id="brh-erel-v">${rel.intensity}/100</strong></div><input type="range" id="brh-erel-i" class="brh-slider" min="0" max="100" value="${rel.intensity}"/></div>
                     <label class="brh-field" style="margin-bottom:0;"><span>Relationship Notes</span><textarea id="brh-erel-n" class="brh-textarea" rows="2">${escapeHtml(rel.notes || '')}</textarea></label>
                 </div>
                 <div class="brh-card-group">
-                    <div class="brh-nav-split" style="margin-bottom:10px;"><h4 class="brh-subsection-title" style="margin:0;">Detailed Abilities</h4><button type="button" id="brh-eadd-ab" class="brh-btn brh-btn-secondary brh-btn-sm">+ Add</button></div>
+                    <div class="brh-nav-split" style="margin-bottom:10px;"><h4 class="brh-subsection-title" style="margin:0;">Abilities (Stage &amp; Type)</h4><button type="button" id="brh-eadd-ab" class="brh-btn brh-btn-secondary brh-btn-sm">+ Add</button></div>
                     <div id="brh-eab-host" class="brh-stack"></div>
                 </div>
                 <div class="brh-stack">
@@ -1503,26 +1954,19 @@ function renderCastTab(container) {
         `;
 
         const picker = mountRgbColorPicker(container.querySelector('#brh-ewheel'), m.color);
-        const abEd = mountAbilitiesEditor(container.querySelector('#brh-eab-host'), workingAbs, { showTypeAndPower: true });
+        const abEd = mountAbilitiesEditor(container.querySelector('#brh-eab-host'), workingAbs, { showStageField: true, showPower: true });
         container.querySelector('#brh-eadd-ab').addEventListener('click', () => abEd.add());
         container.querySelector('#brh-erace').addEventListener('change', e => container.querySelector('#brh-ecrace-w').classList.toggle('brh-hidden', e.target.value !== 'Other'));
         container.querySelector('#brh-erank-s').addEventListener('change', e => { if (e.target.value && e.target.value !== 'Custom') container.querySelector('#brh-erank').value = e.target.value; });
         container.querySelector('#brh-erel-t').addEventListener('change', e => container.querySelector('#brh-erel-cw').classList.toggle('brh-hidden', e.target.value !== 'Custom'));
         container.querySelector('#brh-erel-i').addEventListener('input', e => { container.querySelector('#brh-erel-v').textContent = `${e.target.value}/100`; });
         container.querySelector('#brh-eb').addEventListener('click', () => { uiState.castView.mode = 'profile'; renderActiveTab(); });
-
         container.querySelector('#brh-efile').addEventListener('change', async e => {
             const f = e.target.files?.[0]; if (!f) return;
-            try {
-                pendingAvatar = await compressAvatarFile(f);
-                container.querySelector('#brh-eprev').innerHTML = renderAvatarImg(m.name, pendingAvatar, picker.getHex(), 'brh-avatar-lg');
-                notify('info', 'Picture compressed to 128×128. Tap Save Character.');
-            } catch (err) { notify('error', err.message); }
+            try { pendingAvatar = await compressAvatarFile(f); container.querySelector('#brh-eprev').innerHTML = renderAvatarImg(m.name, pendingAvatar, picker.getHex(), 'brh-avatar-lg'); notify('info', 'Compressed to 128×128. Tap Save.'); }
+            catch (err) { notify('error', err.message); }
         });
-        container.querySelector('#brh-eclear')?.addEventListener('click', () => {
-            pendingAvatar = '';
-            container.querySelector('#brh-eprev').innerHTML = renderAvatarImg(m.name, '', picker.getHex(), 'brh-avatar-lg');
-        });
+        container.querySelector('#brh-eclear')?.addEventListener('click', () => { pendingAvatar = ''; container.querySelector('#brh-eprev').innerHTML = renderAvatarImg(m.name, '', picker.getHex(), 'brh-avatar-lg'); });
         container.querySelector('#brh-esave').addEventListener('click', () => {
             const nm = container.querySelector('#brh-ename').value.trim();
             if (!nm) return notify('warning', 'Name cannot be empty.');
@@ -1539,8 +1983,9 @@ function renderCastTab(container) {
                 customType: container.querySelector('#brh-erel-c').value.trim(),
                 intensity: Number(container.querySelector('#brh-erel-i').value || 0),
                 notes: container.querySelector('#brh-erel-n').value.trim(),
+                locked: container.querySelector('#brh-erel-lock').checked,
             };
-            m.abilities = workingAbs.map(normalizeAbility).filter(Boolean);
+            m.abilities = workingAbs.map(a => normalizeAbility(a, 'Base')).filter(Boolean);
             saveSettings({ bumpCastRevision: true });
             checkPayloadSize();
             formatAllMessages();
@@ -1575,9 +2020,7 @@ function renderCastTab(container) {
         <section class="brh-section">
             <h3 class="brh-section-title">Scan Lorebook</h3>
             <div class="brh-lorebook-row">
-                <select id="brh-lb-sel" class="brh-select" ${uiState.scanState.running ? 'disabled' : ''}>
-                    ${uiState.worldInfoList.length ? uiState.worldInfoList.map(n => `<option value="${escapeHtml(n)}" ${uiState.selectedLorebook === n ? 'selected' : ''}>${escapeHtml(n)}</option>`).join('') : '<option value="">No lorebooks found (tap ↻)</option>'}
-                </select>
+                <select id="brh-lb-sel" class="brh-select" ${uiState.scanState.running ? 'disabled' : ''}>${uiState.worldInfoList.length ? uiState.worldInfoList.map(n => `<option value="${escapeHtml(n)}" ${uiState.selectedLorebook === n ? 'selected' : ''}>${escapeHtml(n)}</option>`).join('') : '<option value="">No lorebooks found (tap ↻)</option>'}</select>
                 <button type="button" id="brh-lb-ref" class="brh-btn brh-btn-secondary" ${uiState.scanState.running ? 'disabled' : ''}>↻</button>
             </div>
             <div class="brh-btn-row">
@@ -1597,20 +2040,13 @@ function renderCastTab(container) {
                 ${s.castFolders.map(f => `<button type="button" class="brh-folder-chip ${uiState.castView.activeFolderId === f.id ? 'brh-chip-active' : ''}" data-ff="${escapeHtml(f.id)}">📁 ${escapeHtml(f.name)} (${s.cast.filter(c => c.folderId === f.id).length})</button>`).join('')}
                 <button type="button" class="brh-folder-chip ${uiState.castView.activeFolderId === 'unfiled' ? 'brh-chip-active' : ''}" data-ff="unfiled">Unfiled (${s.cast.filter(c => !c.folderId).length})</button>
             </div>
-            ${uiState.castView.manageFoldersOpen ? `<div class="brh-card-group" style="margin-top:10px;">
-                <div class="brh-lorebook-row" style="margin-bottom:10px;"><input type="text" id="brh-fld-new" class="brh-input" placeholder="New folder (e.g. Gotei 13, Espada)" maxlength="48"/><button type="button" id="brh-fld-add" class="brh-btn brh-btn-primary brh-btn-sm">Add</button></div>
-                <div class="brh-stack">${s.castFolders.map(f => `<div class="brh-folder-manage-row" data-fid="${escapeHtml(f.id)}"><input type="text" class="brh-input brh-fld-in" value="${escapeHtml(f.name)}" maxlength="48"/><button type="button" class="brh-btn brh-btn-secondary brh-btn-sm brh-fld-sv">Save</button><button type="button" class="brh-btn brh-btn-danger brh-btn-sm brh-fld-dl">✕</button></div>`).join('') || '<div class="brh-hint" style="margin:0;">No folders yet.</div>'}</div>
-            </div>` : ''}
+            ${uiState.castView.manageFoldersOpen ? `<div class="brh-card-group" style="margin-top:10px;"><div class="brh-lorebook-row" style="margin-bottom:10px;"><input type="text" id="brh-fld-new" class="brh-input" placeholder="New folder name" maxlength="48"/><button type="button" id="brh-fld-add" class="brh-btn brh-btn-primary brh-btn-sm">Add</button></div><div class="brh-stack">${s.castFolders.map(f => `<div class="brh-folder-manage-row" data-fid="${escapeHtml(f.id)}"><input type="text" class="brh-input brh-fld-in" value="${escapeHtml(f.name)}" maxlength="48"/><button type="button" class="brh-btn brh-btn-secondary brh-btn-sm brh-fld-sv">Save</button><button type="button" class="brh-btn brh-btn-danger brh-btn-sm brh-fld-dl">✕</button></div>`).join('') || '<div class="brh-hint" style="margin:0;">No folders yet.</div>'}</div></div>` : ''}
             <div id="brh-c-slot" class="brh-stack" style="margin-top:12px;">${renderCastCardsHtml(s)}</div>
         </section>
     `;
 
     container.querySelector('#brh-lb-sel').addEventListener('change', e => { uiState.selectedLorebook = e.target.value; });
-    container.querySelector('#brh-lb-ref').addEventListener('click', async () => {
-        uiState.worldInfoList = await listWorldInfoBooks();
-        if (!uiState.selectedLorebook && uiState.worldInfoList.length) uiState.selectedLorebook = uiState.worldInfoList[0];
-        renderActiveTab();
-    });
+    container.querySelector('#brh-lb-ref').addEventListener('click', async () => { uiState.worldInfoList = await listWorldInfoBooks(); if (!uiState.selectedLorebook && uiState.worldInfoList.length) uiState.selectedLorebook = uiState.worldInfoList[0]; renderActiveTab(); });
     container.querySelector('#brh-lb-scan').addEventListener('click', scanSelectedLorebook);
     container.querySelector('#brh-lb-stop')?.addEventListener('click', e => { uiState.scanState.cancelRequested = true; e.target.disabled = true; });
     container.querySelector('#brh-add-c').addEventListener('click', () => {
@@ -1621,45 +2057,37 @@ function renderCastTab(container) {
     container.querySelector('#brh-fld-tog').addEventListener('click', () => { uiState.castView.manageFoldersOpen = !uiState.castView.manageFoldersOpen; renderActiveTab(); });
     container.querySelectorAll('[data-ff]').forEach(c => c.addEventListener('click', () => { uiState.castView.activeFolderId = c.dataset.ff; renderActiveTab(); }));
     container.querySelector('#brh-fld-add')?.addEventListener('click', () => {
-        const nm = container.querySelector('#brh-fld-new').value.trim();
-        if (!nm) return notify('warning', 'Enter a folder name.');
+        const nm = container.querySelector('#brh-fld-new').value.trim(); if (!nm) return notify('warning', 'Enter a folder name.');
         s.castFolders.push({ id: `fld_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`, name: nm.slice(0, 48) });
         saveSettings(); renderActiveTab();
     });
     container.querySelectorAll('.brh-folder-manage-row').forEach(row => {
         const fid = row.dataset.fid;
-        row.querySelector('.brh-fld-sv').addEventListener('click', () => {
-            const nm = row.querySelector('.brh-fld-in').value.trim();
-            const f = s.castFolders.find(x => x.id === fid);
-            if (f && nm) { f.name = nm.slice(0, 48); saveSettings(); notify('success', `Renamed to "${f.name}".`); renderActiveTab(); }
-        });
-        row.querySelector('.brh-fld-dl').addEventListener('click', () => {
-            s.castFolders = s.castFolders.filter(x => x.id !== fid);
-            s.cast.forEach(c => { if (c.folderId === fid) c.folderId = ''; });
-            if (uiState.castView.activeFolderId === fid) uiState.castView.activeFolderId = 'all';
-            saveSettings(); renderActiveTab();
-        });
+        row.querySelector('.brh-fld-sv').addEventListener('click', () => { const nm = row.querySelector('.brh-fld-in').value.trim(); const f = s.castFolders.find(x => x.id === fid); if (f && nm) { f.name = nm.slice(0, 48); saveSettings(); renderActiveTab(); } });
+        row.querySelector('.brh-fld-dl').addEventListener('click', () => { s.castFolders = s.castFolders.filter(x => x.id !== fid); s.cast.forEach(c => { if (c.folderId === fid) c.folderId = ''; }); if (uiState.castView.activeFolderId === fid) uiState.castView.activeFolderId = 'all'; saveSettings(); renderActiveTab(); });
     });
 
     const slot = container.querySelector('#brh-c-slot');
-    container.querySelector('#brh-c-search').addEventListener('input', e => {
-        uiState.castView.searchQuery = e.target.value;
-        slot.innerHTML = renderCastCardsHtml(s);
-        bindCastCards(slot);
-    });
+    container.querySelector('#brh-c-search').addEventListener('input', e => { uiState.castView.searchQuery = e.target.value; slot.innerHTML = renderCastCardsHtml(s); bindCastCards(slot); });
     bindCastCards(slot);
 }
 
 // ============================================================================
-// 13. TAB 4: SPIRIT / POWER & INNER WORLD
+// 12. TAB 4: SPIRIT / POWER (PER-STAGE ABILITIES + LOCKED PLANNING + INNER WORLD)
 // ============================================================================
 
 function renderSpiritTab(container) {
     const s = getSettings();
     const raceId = s.progression.raceId || 'soul_reaper';
 
+    // SOUL REAPER: ZANPAKUTŌ PROFILE + PER-STAGE TABS (Sealed, Shikai, False Bankai, True Bankai)
     if (raceId === 'soul_reaper') {
         const z = s.spiritPower.zanpakuto;
+        const stageKeys = ZANPAKUTO_ABILITY_STAGES.map(st => st.key);
+        if (!stageKeys.includes(uiState.spiritView.activeStageKey)) uiState.spiritView.activeStageKey = 'Sealed';
+        const activeStageObj = ZANPAKUTO_ABILITY_STAGES.find(st => st.key === uiState.spiritView.activeStageKey) || ZANPAKUTO_ABILITY_STAGES[0];
+        const isLocked = z.stageIndex < activeStageObj.unlockAt;
+        const meta = z.stageMeta[activeStageObj.key] || { stageName: '', releaseCommand: '', appearance: '', notes: '' };
         const workingAbs = cloneDeep(z.abilities || []);
         let pendingAvatar = z.avatar || '';
 
@@ -1671,13 +2099,47 @@ function renderSpiritTab(container) {
                         <div>
                             <span class="brh-banner-label">Zanpakutō Spirit</span>
                             <h3 style="margin:2px 0;color:${escapeHtml(z.color)};">${escapeHtml(z.spiritName)}</h3>
-                            <span class="brh-hint" style="margin:0;">${escapeHtml(z.swordName)} · ${escapeHtml(ZANPAKUTO_STAGES[z.stageIndex])}</span>
+                            <span class="brh-hint" style="margin:0;">${escapeHtml(z.swordName)} · ${escapeHtml(ZANPAKUTO_TRACK_STAGES[z.stageIndex])}</span>
                         </div>
                     </div>
                     <button type="button" id="brh-iw-enter" class="brh-btn brh-btn-primary brh-btn-full">🌀 Enter Inner World</button>
                 </div>
             </section>
-            <section class="brh-section"><h3 class="brh-section-title">Zanpakutō Progression</h3><div id="brh-z-track"></div></section>
+
+            <section class="brh-section"><h3 class="brh-section-title">Zanpakutō Mastery</h3><div id="brh-z-track"></div></section>
+
+            <section class="brh-section">
+                <h3 class="brh-section-title">Stages &amp; Abilities</h3>
+                <p class="brh-hint">Locked stages can still be edited to plan ahead, but ONLY unlocked stages are injected into AI context.</p>
+                <div class="brh-folder-strip" style="margin-bottom:12px;">
+                    ${ZANPAKUTO_ABILITY_STAGES.map(st => {
+                        const locked = z.stageIndex < st.unlockAt;
+                        const cnt = z.abilities.filter(a => a.stage === st.key).length;
+                        return `<button type="button" class="brh-folder-chip ${uiState.spiritView.activeStageKey === st.key ? 'brh-chip-active' : ''} ${locked ? 'brh-stage-locked-chip' : ''}" data-zst-tab="${escapeHtml(st.key)}">${locked ? '🔒 ' : ''}${escapeHtml(st.key)} (${cnt})</button>`;
+                    }).join('')}
+                </div>
+
+                <div class="brh-card-group ${isLocked ? 'brh-locked-panel' : ''}">
+                    <div class="brh-nav-split" style="margin-bottom:10px;">
+                        <h4 class="brh-subsection-title" style="margin:0;">${escapeHtml(activeStageObj.key)} Details</h4>
+                        <span class="brh-mini-badge ${isLocked ? 'brh-badge-locked' : 'brh-abtype-passive'}">${isLocked ? '🔒 Locked (Not Injected)' : 'Unlocked'}</span>
+                    </div>
+                    <div class="brh-two-col">
+                        <label class="brh-field"><span>Stage Name</span><input type="text" id="brh-zm-name" class="brh-input" value="${escapeHtml(meta.stageName || '')}" placeholder="e.g. Zangetsu / Tensa Zangetsu"/></label>
+                        <label class="brh-field"><span>Release Command</span><input type="text" id="brh-zm-cmd" class="brh-input" value="${escapeHtml(meta.releaseCommand || '')}" placeholder="e.g. Scatter, Roar"/></label>
+                    </div>
+                    <label class="brh-field"><span>Stage Appearance</span><textarea id="brh-zm-app" class="brh-textarea" rows="2" style="min-height:68px;">${escapeHtml(meta.appearance || '')}</textarea></label>
+                    <label class="brh-field"><span>Stage Notes</span><textarea id="brh-zm-notes" class="brh-textarea" rows="2" style="min-height:68px;">${escapeHtml(meta.notes || '')}</textarea></label>
+
+                    <div class="brh-nav-split" style="margin:10px 0 8px;">
+                        <h4 class="brh-subsection-title" style="margin:0;">${escapeHtml(activeStageObj.key)} Abilities</h4>
+                        <button type="button" id="brh-zadd" class="brh-btn brh-btn-secondary brh-btn-sm">+ Add Ability</button>
+                    </div>
+                    ${renderAbilityTypeFilterStrip(uiState.spiritView.abilityTypeFilter, 'data-sp-filt')}
+                    <div id="brh-zab" class="brh-stack"></div>
+                </div>
+            </section>
+
             <section class="brh-section">
                 <h3 class="brh-section-title">Spirit Profile</h3>
                 <div class="brh-avatar-editor">
@@ -1691,34 +2153,55 @@ function renderSpiritTab(container) {
                     <label class="brh-field"><span>Spirit Name</span><input type="text" id="brh-zsn" class="brh-input" value="${escapeHtml(z.spiritName)}"/></label>
                     <label class="brh-field"><span>Sword Name</span><input type="text" id="brh-zsw" class="brh-input" value="${escapeHtml(z.swordName)}"/></label>
                 </div>
-                <div class="brh-two-col">
-                    <label class="brh-field"><span>Shikai Name</span><input type="text" id="brh-zsh" class="brh-input" value="${escapeHtml(z.shikaiName)}"/></label>
-                    <label class="brh-field"><span>Shikai Command</span><input type="text" id="brh-zcmd" class="brh-input" value="${escapeHtml(z.shikaiCommand)}"/></label>
-                </div>
-                <label class="brh-field"><span>Bankai Name</span><input type="text" id="brh-zbk" class="brh-input" value="${escapeHtml(z.bankaiName)}"/></label>
                 <label class="brh-field"><span>Spirit Chat Colour</span><div class="brh-color-row"><input type="color" id="brh-zcol" class="brh-color-input" value="${escapeHtml(z.color)}"/><span id="brh-zchex" class="brh-mono">${escapeHtml(z.color)}</span></div></label>
-                <label class="brh-field"><span>Personality</span><textarea id="brh-zper" class="brh-textarea" rows="3">${escapeHtml(z.personality)}</textarea></label>
-                <label class="brh-field"><span>Appearance</span><textarea id="brh-zapp" class="brh-textarea" rows="3">${escapeHtml(z.appearance)}</textarea></label>
-                <label class="brh-field"><span>Notes</span><textarea id="brh-znot" class="brh-textarea" rows="2">${escapeHtml(z.notes)}</textarea></label>
-                <div class="brh-card-group">
-                    <div class="brh-nav-split" style="margin-bottom:10px;"><h4 class="brh-subsection-title" style="margin:0;">Zanpakutō Abilities</h4><button type="button" id="brh-zadd" class="brh-btn brh-btn-secondary brh-btn-sm">+ Add</button></div>
-                    <div id="brh-zab" class="brh-stack"></div>
-                </div>
+                <label class="brh-field"><span>Spirit Personality</span><textarea id="brh-zper" class="brh-textarea" rows="3">${escapeHtml(z.personality)}</textarea></label>
+                <label class="brh-field"><span>Spirit Appearance</span><textarea id="brh-zapp" class="brh-textarea" rows="3">${escapeHtml(z.appearance)}</textarea></label>
+                <label class="brh-field"><span>General Notes</span><textarea id="brh-znot" class="brh-textarea" rows="2">${escapeHtml(z.notes)}</textarea></label>
                 <button type="button" id="brh-zsave" class="brh-btn brh-btn-primary brh-btn-full">Save Zanpakutō &amp; Sync to AI</button>
             </section>
         `;
 
+        const commitZDraft = () => {
+            z.stageMeta[activeStageObj.key] = {
+                stageName: container.querySelector('#brh-zm-name').value.trim(),
+                releaseCommand: container.querySelector('#brh-zm-cmd').value.trim(),
+                appearance: container.querySelector('#brh-zm-app').value.trim(),
+                notes: container.querySelector('#brh-zm-notes').value.trim(),
+            };
+            z.spiritName = container.querySelector('#brh-zsn').value.trim() || 'Unnamed Spirit';
+            z.swordName = container.querySelector('#brh-zsw').value.trim() || 'Asauchi';
+            z.color = container.querySelector('#brh-zcol').value || '#38bdf8';
+            z.personality = container.querySelector('#brh-zper').value.trim();
+            z.appearance = container.querySelector('#brh-zapp').value.trim();
+            z.notes = container.querySelector('#brh-znot').value.trim();
+            z.avatar = pendingAvatar;
+            z.abilities = workingAbs.map(a => normalizeAbility(a, activeStageObj.key)).filter(Boolean);
+        };
+
         mountStageTracker(container.querySelector('#brh-z-track'), {
-            stages: ZANPAKUTO_STAGES, stageIndex: z.stageIndex, stagePercent: z.stagePercent,
+            stages: ZANPAKUTO_TRACK_STAGES, stageIndex: z.stageIndex, stagePercent: z.stagePercent,
             gradient: `linear-gradient(90deg,${z.color},#a855f7)`, sliderLabel: 'Resonance Within Stage',
-            onUpdate: (i, p, commit) => { z.stageIndex = i; z.stagePercent = p; if (commit) { saveSettings(); renderActiveTab(); } },
+            onUpdate: (i, p, commit) => { z.stageIndex = i; z.stagePercent = p; if (commit) { commitZDraft(); saveSettings(); renderActiveTab(); } },
         });
-        const abEd = mountAbilitiesEditor(container.querySelector('#brh-zab'), workingAbs, { showTypeAndPower: false });
+
+        const abEd = mountAbilitiesEditor(container.querySelector('#brh-zab'), workingAbs, {
+            fixedStage: activeStageObj.key, showStageField: false, showPower: true, typeFilter: uiState.spiritView.abilityTypeFilter,
+        });
         container.querySelector('#brh-zadd').addEventListener('click', () => abEd.add());
+        container.querySelectorAll('[data-zst-tab]').forEach(b => b.addEventListener('click', () => {
+            commitZDraft(); saveSettings();
+            uiState.spiritView.activeStageKey = b.dataset.zstTab;
+            renderActiveTab();
+        }));
+        container.querySelectorAll('[data-sp-filt]').forEach(b => b.addEventListener('click', () => {
+            uiState.spiritView.abilityTypeFilter = b.dataset.spFilt;
+            abEd.setFilter(uiState.spiritView.abilityTypeFilter);
+            container.querySelectorAll('[data-sp-filt]').forEach(x => x.classList.toggle('brh-chip-active', x.dataset.spFilt === uiState.spiritView.abilityTypeFilter));
+        }));
         container.querySelector('#brh-iw-enter').addEventListener('click', () => {
+            commitZDraft(); saveSettings();
             uiState.spiritView.theme = INNER_WORLD_THEMES[Math.floor(Math.random() * INNER_WORLD_THEMES.length)];
-            uiState.spiritView.inInnerWorld = true;
-            uiState.spiritView.clearArmed = false;
+            uiState.spiritView.inInnerWorld = true; uiState.spiritView.clearArmed = false;
             renderActiveTab();
         });
         container.querySelector('#brh-zcol').addEventListener('input', e => { container.querySelector('#brh-zchex').textContent = e.target.value; });
@@ -1728,26 +2211,17 @@ function renderSpiritTab(container) {
             catch (err) { notify('error', err.message); }
         });
         container.querySelector('#brh-zclr')?.addEventListener('click', () => { pendingAvatar = ''; container.querySelector('#brh-zprev').innerHTML = renderAvatarImg(z.spiritName, '', z.color, 'brh-avatar-lg'); });
-        container.querySelector('#brh-zsave').addEventListener('click', () => {
-            z.spiritName = container.querySelector('#brh-zsn').value.trim() || 'Unnamed Spirit';
-            z.swordName = container.querySelector('#brh-zsw').value.trim() || 'Asauchi';
-            z.shikaiName = container.querySelector('#brh-zsh').value.trim();
-            z.shikaiCommand = container.querySelector('#brh-zcmd').value.trim();
-            z.bankaiName = container.querySelector('#brh-zbk').value.trim();
-            z.color = container.querySelector('#brh-zcol').value || '#38bdf8';
-            z.personality = container.querySelector('#brh-zper').value.trim();
-            z.appearance = container.querySelector('#brh-zapp').value.trim();
-            z.notes = container.querySelector('#brh-znot').value.trim();
-            z.avatar = pendingAvatar;
-            z.abilities = workingAbs.map(normalizeAbility).filter(Boolean);
-            saveSettings(); checkPayloadSize(); notify('success', 'Zanpakutō profile saved & synced.'); renderActiveTab();
-        });
+        container.querySelector('#brh-zsave').addEventListener('click', () => { commitZDraft(); saveSettings(); checkPayloadSize(); notify('success', 'Zanpakutō saved & synced.'); renderActiveTab(); });
         return;
     }
 
-    // OTHER RACES POWER TAB
+    // OTHER RACES: RACE-SPECIFIC STAGES & PER-STAGE ABILITIES
+    const stages = getOtherRaceStages(s, raceId);
     const path = OTHER_RACE_POWERS[raceId] || OTHER_RACE_POWERS.custom;
     const e = getOtherRaceEntry(s, raceId);
+    if (!stages.includes(uiState.spiritView.activeStageKey)) uiState.spiritView.activeStageKey = stages[0];
+    const activeIdx = stages.indexOf(uiState.spiritView.activeStageKey);
+    const isLocked = activeIdx > e.stageIndex;
     const workingAbs = cloneDeep(e.abilities || []);
 
     container.innerHTML = `
@@ -1756,31 +2230,58 @@ function renderSpiritTab(container) {
             <div id="brh-op-track"></div>
         </section>
         <section class="brh-section">
+            <h3 class="brh-section-title">Stage Abilities</h3>
+            <p class="brh-hint">Plan ahead in locked stages—only unlocked stages are injected into AI context.</p>
+            <div class="brh-folder-strip" style="margin-bottom:12px;">
+                ${stages.map((st, idx) => {
+                    const locked = idx > e.stageIndex;
+                    const cnt = e.abilities.filter(a => a.stage === st).length;
+                    return `<button type="button" class="brh-folder-chip ${uiState.spiritView.activeStageKey === st ? 'brh-chip-active' : ''} ${locked ? 'brh-stage-locked-chip' : ''}" data-opst="${escapeHtml(st)}">${locked ? '🔒 ' : ''}${escapeHtml(st)} (${cnt})</button>`;
+                }).join('')}
+            </div>
+            <div class="brh-card-group ${isLocked ? 'brh-locked-panel' : ''}">
+                <div class="brh-nav-split" style="margin-bottom:10px;">
+                    <h4 class="brh-subsection-title" style="margin:0;">${escapeHtml(uiState.spiritView.activeStageKey)} Abilities</h4>
+                    <div style="display:flex;gap:6px;align-items:center;">
+                        <span class="brh-mini-badge ${isLocked ? 'brh-badge-locked' : 'brh-abtype-passive'}">${isLocked ? '🔒 Locked' : 'Unlocked'}</span>
+                        <button type="button" id="brh-opadd" class="brh-btn brh-btn-secondary brh-btn-sm">+ Add</button>
+                    </div>
+                </div>
+                ${renderAbilityTypeFilterStrip(uiState.spiritView.abilityTypeFilter, 'data-op-filt')}
+                <div id="brh-opab" class="brh-stack"></div>
+            </div>
+        </section>
+        <section class="brh-section">
             <label class="brh-field"><span>${escapeHtml(path.l1)}</span><input type="text" id="brh-op1" class="brh-input" value="${escapeHtml(e.special1 || '')}"/></label>
             <label class="brh-field"><span>${escapeHtml(path.l2)}</span><input type="text" id="brh-op2" class="brh-input" value="${escapeHtml(e.special2 || '')}"/></label>
             <label class="brh-field"><span>Notes</span><textarea id="brh-opn" class="brh-textarea" rows="3">${escapeHtml(e.notes || '')}</textarea></label>
-            <div class="brh-card-group">
-                <div class="brh-nav-split" style="margin-bottom:10px;"><h4 class="brh-subsection-title" style="margin:0;">My Abilities</h4><button type="button" id="brh-opadd" class="brh-btn brh-btn-secondary brh-btn-sm">+ Add</button></div>
-                <div id="brh-opab" class="brh-stack"></div>
-            </div>
             <button type="button" id="brh-opsave" class="brh-btn brh-btn-primary brh-btn-full">Save Power Profile &amp; Sync to AI</button>
         </section>
     `;
 
-    mountStageTracker(container.querySelector('#brh-op-track'), {
-        stages: path.stages, stageIndex: e.stageIndex, stagePercent: e.stagePercent,
-        gradient: 'linear-gradient(90deg,#f59e0b,#ef4444)', sliderLabel: 'Mastery Within Stage',
-        onUpdate: (i, p, commit) => { e.stageIndex = i; e.stagePercent = p; if (commit) { saveSettings(); renderActiveTab(); } },
-    });
-    const abEd = mountAbilitiesEditor(container.querySelector('#brh-opab'), workingAbs, { showTypeAndPower: false });
-    container.querySelector('#brh-opadd').addEventListener('click', () => abEd.add());
-    container.querySelector('#brh-opsave').addEventListener('click', () => {
+    const commitOpDraft = () => {
         e.special1 = container.querySelector('#brh-op1').value.trim();
         e.special2 = container.querySelector('#brh-op2').value.trim();
         e.notes = container.querySelector('#brh-opn').value.trim();
-        e.abilities = workingAbs.map(normalizeAbility).filter(Boolean);
-        saveSettings(); notify('success', `${path.title} saved & synced.`); renderActiveTab();
+        e.abilities = workingAbs.map(a => normalizeAbility(a, uiState.spiritView.activeStageKey)).filter(Boolean);
+    };
+
+    mountStageTracker(container.querySelector('#brh-op-track'), {
+        stages, stageIndex: e.stageIndex, stagePercent: e.stagePercent,
+        gradient: 'linear-gradient(90deg,#f59e0b,#ef4444)', sliderLabel: 'Mastery Within Stage',
+        onUpdate: (i, p, commit) => { e.stageIndex = i; e.stagePercent = p; if (commit) { commitOpDraft(); saveSettings(); renderActiveTab(); } },
     });
+    const abEd = mountAbilitiesEditor(container.querySelector('#brh-opab'), workingAbs, {
+        fixedStage: uiState.spiritView.activeStageKey, showStageField: false, showPower: true, typeFilter: uiState.spiritView.abilityTypeFilter,
+    });
+    container.querySelector('#brh-opadd').addEventListener('click', () => abEd.add());
+    container.querySelectorAll('[data-opst]').forEach(b => b.addEventListener('click', () => { commitOpDraft(); saveSettings(); uiState.spiritView.activeStageKey = b.dataset.opst; renderActiveTab(); }));
+    container.querySelectorAll('[data-op-filt]').forEach(b => b.addEventListener('click', () => {
+        uiState.spiritView.abilityTypeFilter = b.dataset.opFilt;
+        abEd.setFilter(uiState.spiritView.abilityTypeFilter);
+        container.querySelectorAll('[data-op-filt]').forEach(x => x.classList.toggle('brh-chip-active', x.dataset.opFilt === uiState.spiritView.abilityTypeFilter));
+    }));
+    container.querySelector('#brh-opsave').addEventListener('click', () => { commitOpDraft(); saveSettings(); notify('success', `${path.title} saved & synced.`); renderActiveTab(); });
 }
 
 async function sendInnerWorldMsg(text) {
@@ -1795,17 +2296,23 @@ async function sendInnerWorldMsg(text) {
     renderActiveTab();
 
     try {
+        const unlockedKeys = ZANPAKUTO_ABILITY_STAGES.filter(st => z.stageIndex >= st.unlockAt).map(st => st.key);
+        const unlockedSet = new Set(unlockedKeys);
+        const unlockedAbs = z.abilities.filter(a => unlockedSet.has(a.stage));
+        const storySense = buildStoryMemoryBlock(s, { maxEntries: 12, forSpirit: true });
+
         const sys = [
             `You are ${z.spiritName}, the living Zanpakutō spirit of ${userName}'s blade "${z.swordName}" in Bleach.`,
-            `Stage: ${ZANPAKUTO_STAGES[z.stageIndex]} (${z.stagePercent}%).`,
-            z.shikaiName ? `Shikai: ${z.shikaiName} (${z.shikaiCommand}).` : '',
-            z.bankaiName ? `Bankai: ${z.bankaiName}.` : '',
+            `Mastery Stage: ${ZANPAKUTO_TRACK_STAGES[z.stageIndex]} (${z.stagePercent}%).`,
+            z.stageMeta.Shikai?.stageName ? `Shikai: ${z.stageMeta.Shikai.stageName} (${z.stageMeta.Shikai.releaseCommand || 'no command'}).` : '',
+            z.stageMeta['True Bankai']?.stageName ? `Bankai: ${z.stageMeta['True Bankai'].stageName}.` : '',
             z.personality ? `Personality: ${z.personality}` : '',
             z.appearance ? `Appearance: ${z.appearance}` : '',
-            z.abilities.length ? `Abilities: ${z.abilities.map(a => `${a.name} (${a.howItWorks})`).join('; ')}` : '',
+            unlockedAbs.length ? `Unlocked Abilities: ${unlockedAbs.map(a => `${a.name} [${a.stage}/${a.type}] (${a.howItWorks})`).join('; ')}` : '',
             z.notes ? `Notes: ${z.notes}` : '',
+            storySense,
             `Inner World right now: ${theme.name} — ${theme.subtitle}.`,
-            'Reply in character as the Zanpakutō spirit speaking 1-on-1 inside the Inner World (1-3 paragraphs). Never write dialogue for the wielder.',
+            'Stay completely in character as the Zanpakutō spirit speaking 1-on-1 inside the Inner World (1-3 paragraphs). Never write dialogue for the wielder.',
         ].filter(Boolean).join('\n');
 
         const convo = s.spiritPower.innerWorldHistory.slice(-14).map(m => m.role === 'user' ? `${userName}: ${m.text}` : `${z.spiritName}: ${m.text}`).join('\n\n');
@@ -1851,25 +2358,21 @@ function renderInnerWorldScreen(container) {
             </form>
         </div>
     `;
-
-    const box = container.querySelector('#brh-iw-msgs');
-    if (box) box.scrollTop = box.scrollHeight;
+    const box = container.querySelector('#brh-iw-msgs'); if (box) box.scrollTop = box.scrollHeight;
     container.querySelector('#brh-iw-exit').addEventListener('click', () => { uiState.spiritView.inInnerWorld = false; renderActiveTab(); });
     container.querySelector('#brh-iw-clr').addEventListener('click', () => {
         if (!uiState.spiritView.clearArmed) { uiState.spiritView.clearArmed = true; return renderActiveTab(); }
-        s.spiritPower.innerWorldHistory = []; uiState.spiritView.clearArmed = false; saveSettings(); notify('info', 'Inner World history cleared.'); renderActiveTab();
+        s.spiritPower.innerWorldHistory = []; uiState.spiritView.clearArmed = false; saveSettings(); notify('info', 'Inner World cleared.'); renderActiveTab();
     });
     container.querySelector('#brh-iw-form').addEventListener('submit', e => {
         e.preventDefault();
-        const inp = container.querySelector('#brh-iw-in');
-        const v = inp.value.trim(); if (!v) return;
-        inp.value = '';
-        sendInnerWorldMsg(v);
+        const inp = container.querySelector('#brh-iw-in'), v = inp.value.trim(); if (!v) return;
+        inp.value = ''; sendInnerWorldMsg(v);
     });
 }
 
 // ============================================================================
-// 14. TAB 5: PROGRESSION
+// 13. TAB 5: PROGRESSION
 // ============================================================================
 
 function renderProgressionTab(container) {
@@ -1893,6 +2396,7 @@ function renderProgressionTab(container) {
 
     container.querySelector('#brh-race-sel').addEventListener('change', e => {
         prog.raceId = e.target.value; prog.stageIndex = 0; prog.stagePercent = 0;
+        uiState.spiritView.activeStageKey = null;
         saveSettings(); notify('info', `Race set to ${getActiveRaceInfo(prog).name}.`); renderActiveTab();
     });
     container.querySelector('#brh-cr-sv')?.addEventListener('click', () => {
@@ -1905,7 +2409,7 @@ function renderProgressionTab(container) {
 }
 
 // ============================================================================
-// 15. INITIALIZATION & SILLYTAVERN EVENT HOOKS
+// 14. INITIALIZATION & SILLYTAVERN EVENT HOOKS
 // ============================================================================
 
 function bindEvents() {
@@ -1913,14 +2417,17 @@ function bindEvents() {
     const es = ctx.eventSource, et = ctx.eventTypes || ctx.event_types || {};
     if (!es?.on) return;
 
-    const onMsg = id => { (id !== undefined && id !== null) ? formatMessageById(id) : formatAllMessages(); syncExtensionPrompt(); };
-    ['CHARACTER_MESSAGE_RENDERED', 'USER_MESSAGE_RENDERED', 'MESSAGE_UPDATED', 'MESSAGE_SWIPED', 'MESSAGE_EDITED']
-        .forEach(k => { if (et[k]) es.on(et[k], onMsg); });
+    const onRender = id => { (id !== undefined && id !== null) ? formatMessageById(id) : formatAllMessages(); syncExtensionPrompt(); };
 
-    if (et.CHAT_CHANGED) es.on(et.CHAT_CHANGED, () => { syncExtensionPrompt(); startChatMutationObserver(); setTimeout(formatAllMessages, 120); });
+    if (et.CHARACTER_MESSAGE_RENDERED) es.on(et.CHARACTER_MESSAGE_RENDERED, id => { onRender(id); maybeAutoScanAiMessage(id); });
+    if (et.MESSAGE_RECEIVED) es.on(et.MESSAGE_RECEIVED, id => { maybeAutoScanAiMessage(id); });
+    ['USER_MESSAGE_RENDERED', 'MESSAGE_UPDATED', 'MESSAGE_SWIPED', 'MESSAGE_EDITED']
+        .forEach(k => { if (et[k]) es.on(et[k], onRender); });
+
+    if (et.CHAT_CHANGED) es.on(et.CHAT_CHANGED, () => { lastAutoScannedSig = ''; syncExtensionPrompt(); startChatMutationObserver(); setTimeout(formatAllMessages, 140); });
     if (et.GENERATION_STARTED) es.on(et.GENERATION_STARTED, () => syncExtensionPrompt());
     if (et.GENERATION_AFTER_COMMANDS) es.on(et.GENERATION_AFTER_COMMANDS, () => syncExtensionPrompt());
-    if (et.APP_READY) es.on(et.APP_READY, () => { getSettings(); mountExtensionsDrawer(); mountLeftSendFormButton(); startChatMutationObserver(); syncExtensionPrompt(); setTimeout(formatAllMessages, 150); });
+    if (et.APP_READY) es.on(et.APP_READY, () => { getSettings(); mountExtensionsDrawer(); mountLeftSendFormButton(); startChatMutationObserver(); syncExtensionPrompt(); setTimeout(formatAllMessages, 160); });
 }
 
 function bindDraftSync() {
